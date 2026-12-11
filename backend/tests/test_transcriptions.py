@@ -68,7 +68,7 @@ def test_live_websocket_streams_transcript(client):
 def test_owner_cookie_is_issued_once_and_http_only(client):
     first = client.get("/api/health")
     cookie = first.headers["set-cookie"]
-    assert cookie.startswith("vaani_owner=")
+    assert cookie.startswith("arabella_owner=")
     assert "HttpOnly" in cookie and "samesite=lax" in cookie.lower()
     assert "set-cookie" not in client.get("/api/health").headers
 
@@ -84,10 +84,10 @@ def test_records_are_private_to_their_owner(client):
 
 
 def test_invalid_owner_cookie_is_replaced(client):
-    client.cookies.set("vaani_owner", "not-a-valid-token")
+    client.cookies.set("arabella_owner", "not-a-valid-token")
     response = client.get("/api/transcriptions")
     assert response.status_code == 200
-    assert "vaani_owner=" in response.headers["set-cookie"]
+    assert "arabella_owner=" in response.headers["set-cookie"]
 
 
 def test_live_websocket_is_rate_limited_per_owner(client):

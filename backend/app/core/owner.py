@@ -8,7 +8,7 @@ from fastapi import Request
 from starlette.requests import HTTPConnection
 from starlette.responses import Response
 
-OWNER_COOKIE = "vaani_owner"
+OWNER_COOKIE = "arabella_owner"
 COOKIE_MAX_AGE_SEC = 365 * 24 * 3600
 _TOKEN_PATTERN = re.compile(r"[A-Za-z0-9_-]{43}")  # secrets.token_urlsafe(32)
 

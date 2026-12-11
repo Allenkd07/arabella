@@ -1,6 +1,6 @@
-# Vaani — real-time multilingual speech to text
+# Arabella — real-time multilingual speech to text
 
-*Vaani* (वाणी) is Hindi and Sanskrit for "speech" or "voice". It transcribes what you say **live, as you speak**, in your language or a mix of languages, saves each transcript, and gives you a searchable history you can edit, play back and delete.
+**Arabella** stands for **A**SR **R**outing, **A**ssembly, **B**enchmarking, **E**valuation, **L**anguage **L**abelling & **A**nalysis. It transcribes what you say **live, as you speak**, in your language or a mix of languages, saves each transcript, and gives you a searchable history you can edit, play back and delete.
 
 - **Live demo:** *link added after deployment* (Render free tier: the first request after idle can take ~30 s)
 - **Stack:** FastAPI · PostgreSQL · SQLAlchemy 2 + Alembic · React 19 + Vite + TypeScript · Gemini Live API (`gemini-3.5-transcribe-live`) · Docker · Render
@@ -344,7 +344,7 @@ Every query filters by `owner_id` and sorts by `created_at`, which is what the c
 ## Privacy, security and abuse protection
 
 **Private history without accounts.**
-- On the first visit, the server issues a random 256-bit token in a `vaani_owner` cookie: `HttpOnly` (not readable by scripts), `SameSite=Lax`, `Secure` over HTTPS, valid for one year.
+- On the first visit, the server issues a random 256-bit token in a `arabella_owner` cookie: `HttpOnly` (not readable by scripts), `SameSite=Lax`, `Secure` over HTTPS, valid for one year.
 - Records store only the token's **SHA-256 hash**, so a database leak doesn't expose usable cookies.
 - Every repository query is filtered by owner. Another owner's record ID returns **404, not 403**, so IDs reveal nothing.
 
@@ -358,11 +358,11 @@ Every query filters by `owner_id` and sorts by `created_at`, which is what the c
 | Per IP (offices and NAT share an IP) | 3 | 60 |
 | Whole app | 10 | — |
 
-A rejected session gets a clear message ("A recording is already running in another tab…", "You've reached 20 recordings this hour…", "Vaani has reached today's transcription limit. It resets in about 5 hours.") and the UI shows **"Couldn't start"**. The global caps are the hard bound; per-client keys are best effort.
+A rejected session gets a clear message ("A recording is already running in another tab…", "You've reached 20 recordings this hour…", "Arabella has reached today's transcription limit. It resets in about 5 hours.") and the UI shows **"Couldn't start"**. The global caps are the hard bound; per-client keys are best effort.
 
 The **daily cap** keeps the app below the Gemini API's requests-per-day quota, so visitors get a clear message (with the time until reset) instead of provider errors, and some quota is left for the owner. The count lives in PostgreSQL, so it survives restarts and the free tier's sleep cycles. Each session is counted with a single atomic upsert (`INSERT … ON CONFLICT DO UPDATE … WHERE sessions < limit`), so concurrent sessions can't overshoot it. It is counted only after the per-browser checks pass, so rejected attempts don't use up the day.
 
-**Safe error messages.** Provider failures are mapped to plain messages: quota or exhausted credits → "Vaani has reached its transcription limit for now…"; anything else → "Transcription is unavailable right now…". Raw exception text is never sent to the client; details go to the server log only.
+**Safe error messages.** Provider failures are mapped to plain messages: quota or exhausted credits → "Arabella has reached its transcription limit for now…"; anything else → "Transcription is unavailable right now…". Raw exception text is never sent to the client; details go to the server log only.
 
 **Other hardening**
 - Pydantic validation on all inputs, including length limits and the language-code format.
@@ -401,8 +401,8 @@ Tests use in-memory SQLite and a fake STT provider, injected through FastAPI dep
 
 1. Push the repository to GitHub.
 2. In Render: **New → Blueprint**, then select the repository. `render.yaml` creates:
-   - **`vaani`**: a Docker web service (free plan), health-checked at `/api/health`
-   - **`vaani-db`**: a PostgreSQL database (free plan), wired in as `DATABASE_URL`
+   - **`arabella`**: a Docker web service (free plan), health-checked at `/api/health`
+   - **`arabella-db`**: a PostgreSQL database (free plan), wired in as `DATABASE_URL`
 3. Enter **`GEMINI_API_KEY`** when prompted, and **`STT_DAILY_SESSION_LIMIT`** (about 80% of the model's requests-per-day limit, or leave it empty for no cap). The other settings are defined in `render.yaml`.
 
 On start, the container runs `alembic upgrade head` and then uvicorn on `$PORT` with `--proxy-headers`, so the app sees the real client IP and HTTPS scheme.

@@ -10,7 +10,7 @@ from app.stt.base import SAMPLE_RATE, SpeechToTextError, SpeechToTextProvider, S
 
 logger = logging.getLogger(__name__)
 
-QUOTA_MESSAGE = "Vaani has reached its transcription limit for now. Please try again later."
+QUOTA_MESSAGE = "Arabella has reached its transcription limit for now. Please try again later."
 UNAVAILABLE_MESSAGE = "Transcription is unavailable right now. Please try again in a moment."
 
 # Exhausted quota and depleted prepaid billing credits both mean "over the limit" to a user.

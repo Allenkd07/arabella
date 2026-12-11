@@ -1,4 +1,4 @@
-/** Speech-bubble mark with a waveform, the "vaani" wordmark and its Devanagari name. */
+/** Speech-bubble mark with a waveform and the "arabella" wordmark. */
 export default function Logo() {
   return (
     <span className="logo">
@@ -12,10 +12,7 @@ export default function Logo() {
         </g>
       </svg>
       <span className="logo-text">
-        <span className="logo-word">vaani</span>
-        <span className="logo-native" lang="hi">
-          वाणी
-        </span>
+        <span className="logo-word">arabella</span>
       </span>
     </span>
   );

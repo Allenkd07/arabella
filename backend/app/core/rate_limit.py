@@ -44,7 +44,7 @@ class SessionLimiter:
     def _acquire(self, keys: dict[str, str]) -> None:
         now = self.clock()
         if self._global_active >= self.global_concurrent:
-            raise RateLimitExceeded("Vaani is busy right now. Try again in a minute.")
+            raise RateLimitExceeded("Arabella is busy right now. Try again in a minute.")
 
         for kind, key in keys.items():
             limit = self.limits[kind]

@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 export type Theme = "light" | "dark";
 
 // Keep in sync with the inline script in index.html, which applies the theme before first paint.
-const STORAGE_KEY = "vaani-theme";
+const STORAGE_KEY = "arabella-theme";
 const THEME_COLORS: Record<Theme, string> = { light: "#ffffff", dark: "#202124" };
 const systemQuery = () => window.matchMedia("(prefers-color-scheme: dark)");
 

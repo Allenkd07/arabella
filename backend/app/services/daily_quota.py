@@ -39,7 +39,7 @@ class DailyQuota:
                 return
         hours = _hours_until_reset(now)
         raise RateLimitExceeded(
-            f"Vaani has reached today's transcription limit. It resets in about {hours} hour{'' if hours == 1 else 's'}."
+            f"Arabella has reached today's transcription limit. It resets in about {hours} hour{'' if hours == 1 else 's'}."
         )
 
 
