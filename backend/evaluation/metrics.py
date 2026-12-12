@@ -12,9 +12,12 @@ def normalize(text: str) -> str:
     """Lowercases, drops punctuation (including the danda । and ॥) and collapses whitespace.
 
     NFC first, so the same Devanagari or Malayalam syllable typed two ways compares equal. Combining marks
-    (matras, viramas) are category M, not P, so they survive.
+    (matras, viramas) are category M, not P, so they survive. Devanagari nukta and chandrabindu are
+    spelling variants that engines and people use inconsistently (ज़्यादा/ज्यादा, माँ/मां), so they are
+    folded away rather than scored as errors.
     """
-    text = unicodedata.normalize("NFC", text).lower()
+    decomposed = unicodedata.normalize("NFD", text).replace("\u093c", "").replace("\u0901", "\u0902")
+    text = unicodedata.normalize("NFC", decomposed).lower()
     text = "".join(" " if unicodedata.category(ch).startswith("P") else ch for ch in text)
     return _SPACES.sub(" ", text).strip()
 

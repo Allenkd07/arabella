@@ -198,3 +198,18 @@ def _write_wav(path, *, rate=16_000, channels=1, frames=1_600):
         wav.setsampwidth(2)
         wav.setframerate(rate)
         wav.writeframes(b"\x01\x00" * frames * channels)
+
+
+def test_normalize_ignores_nukta_and_chandrabindu_spelling_variants():
+    assert normalize("ज़्यादा माँ") == normalize("ज्यादा मां")
+
+
+def test_postprocessed_transcript_is_rewritten_segment_by_segment():
+    from evaluation.__main__ import _postprocessed
+
+    transcript = runner.Transcript(
+        clip_id="c", audio_sha256="h", label="l", hypothesis="unused",
+        segments=[runner.Segment("Kal meeting hai.", None), runner.Segment("मैंने ऑर्डर कैंसिल किया", None)],
+        unfinished_interim="", seconds=1.0,
+    )
+    assert _postprocessed(transcript, "mixed").hypothesis == "कल meeting है. मैंने order cancel किया"

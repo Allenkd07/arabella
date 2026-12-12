@@ -21,6 +21,9 @@ class Settings(BaseSettings):
     stt_mode: str
     # Comma-separated BCP-47 codes; empty = automatic detection.
     stt_languages: str = ""
+    # Script of the output text: "as_is" keeps the engine's text; "mixed" writes Hindi words in Devanagari
+    # and English words in Latin letters (see app/postprocess/script.py).
+    transcript_script: str = "as_is"
 
     # App-wide live sessions per day (Pacific time, like the Gemini quota); empty = no app-level cap.
     stt_daily_session_limit: int | None = None
@@ -37,6 +40,15 @@ class Settings(BaseSettings):
         for prefix in ("postgres://", "postgresql://"):
             if value.startswith(prefix):
                 return "postgresql+psycopg://" + value[len(prefix):]
+        return value
+
+    @field_validator("transcript_script")
+    @classmethod
+    def known_script(cls, value: str) -> str:
+        from app.postprocess import TRANSFORMS
+
+        if value not in TRANSFORMS:
+            raise ValueError(f"must be one of {sorted(TRANSFORMS)}")
         return value
 
     @field_validator("stt_daily_session_limit", mode="before")

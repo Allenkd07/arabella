@@ -41,15 +41,16 @@ def render(reports: list[Report], clips: list[Clip]) -> str:
     """A plain-text table: one row per language tag plus overall, one WER/CER column pair per run label."""
     languages = sorted({clip.language for clip in clips})
     clip_counts = {lang: sum(clip.language == lang for clip in clips) for lang in languages}
-    header = f"{'language':<12}{'clips':>6}" + "".join(f"  {r.label[:20]:>20}" for r in reports)
-    sub = " " * 18 + "".join(f"  {'WER':>9} {'CER':>10}" for _ in reports)
+    widths = [max(20, len(r.label)) for r in reports]  # a column per run, wide enough for its full label
+    header = f"{'language':<12}{'clips':>6}" + "".join(f"  {r.label:>{w}}" for r, w in zip(reports, widths))
+    sub = " " * 18 + "".join(f"  {'WER':>{w - 11}} {'CER':>10}" for w in widths)
     lines = [header, sub, "-" * len(header)]
 
     def row(name: str, count: int, pick) -> str:
         cells = ""
-        for report in reports:
+        for report, width in zip(reports, widths):
             counts = pick(report)
-            cells += f"  {_pct(counts.wer, counts.words):>9} {_pct(counts.cer, counts.chars):>10}"
+            cells += f"  {_pct(counts.wer, counts.words):>{width - 11}} {_pct(counts.cer, counts.chars):>10}"
         return f"{name:<12}{count:>6}{cells}"
 
     for lang in languages:

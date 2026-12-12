@@ -1,7 +1,7 @@
 {"id": "hi-01", "audio": "clips/hi-01.wav", "language": "hi", "reference": "मुझे कल सुबह दिल्ली जाना है"}
-{"id": "hi-02", "audio": "clips/hi-02.wav", "language": "hi", "reference": "आज बारिश की वजह से ट्रैफिक बहुत ज़्यादा था"}
+{"id": "hi-02", "audio": "clips/hi-02.wav", "language": "hi", "reference": "आज बारिश की वजह से traffic बहुत ज़्यादा था"}
 {"id": "hi-03", "audio": "clips/hi-03.wav", "language": "hi", "reference": "मेरी माँ ने खाने में दाल चावल और सब्ज़ी बनाई है"}
-{"id": "hi-04", "audio": "clips/hi-04.wav", "language": "hi", "reference": "क्या आप मुझे स्टेशन का रास्ता बता सकते हैं"}
+{"id": "hi-04", "audio": "clips/hi-04.wav", "language": "hi", "reference": "क्या आप मुझे station का रास्ता बता सकते हैं"}
 {"id": "hi-05", "audio": "clips/hi-05.wav", "language": "hi", "reference": "हमारी बैठक साढ़े तीन बजे शुरू होगी"}
 {"id": "ml-01", "audio": "clips/ml-01.wav", "language": "ml", "reference": "ഞാൻ നാളെ ഓഫീസിൽ വരില്ല"}
 {"id": "ml-02", "audio": "clips/ml-02.wav", "language": "ml", "reference": "ഇന്ന് നല്ല മഴയുണ്ട്, കുട എടുക്കാൻ മറക്കരുത്"}
@@ -13,8 +13,8 @@
 {"id": "en-03", "audio": "clips/en-03.wav", "language": "en", "reference": "Please remind me to call the electrician after lunch."}
 {"id": "en-04", "audio": "clips/en-04.wav", "language": "en", "reference": "I paid two thousand five hundred rupees for the new headphones."}
 {"id": "en-05", "audio": "clips/en-05.wav", "language": "en", "reference": "Our team is shipping the payment feature next week."}
-{"id": "hi-en-01", "audio": "clips/hi-en-01.wav", "language": "hi-en", "reference": "kal meeting hai at five pm, please sab log time pe aana"}
-{"id": "hi-en-02", "audio": "clips/hi-en-02.wav", "language": "hi-en", "reference": "yaar mera laptop hang ho gaya, kya tum mujhe apna charger de sakte ho"}
-{"id": "hi-en-03", "audio": "clips/hi-en-03.wav", "language": "hi-en", "reference": "maine order cancel kar diya kyunki delivery bahut late thi"}
-{"id": "hi-en-04", "audio": "clips/hi-en-04.wav", "language": "hi-en", "reference": "aaj office mein bahut kaam hai, main ghar late aaunga"}
-{"id": "hi-en-05", "audio": "clips/hi-en-05.wav", "language": "hi-en", "reference": "is project ka deadline next Monday hai, so jaldi finish karna padega"}
+{"id": "hi-en-01", "audio": "clips/hi-en-01.wav", "language": "hi-en", "reference": "कल meeting है at five pm, please सब लोग time पे आना"}
+{"id": "hi-en-02", "audio": "clips/hi-en-02.wav", "language": "hi-en", "reference": "यार मेरा laptop hang हो गया, क्या तुम मुझे अपना charger दे सकते हो"}
+{"id": "hi-en-03", "audio": "clips/hi-en-03.wav", "language": "hi-en", "reference": "मैंने order cancel कर दिया क्योंकि delivery बहुत late थी"}
+{"id": "hi-en-04", "audio": "clips/hi-en-04.wav", "language": "hi-en", "reference": "आज office में बहुत काम है, मैं घर late आऊंगा"}
+{"id": "hi-en-05", "audio": "clips/hi-en-05.wav", "language": "hi-en", "reference": "इस project का deadline next Monday है, so जल्दी finish करना पड़ेगा"}
