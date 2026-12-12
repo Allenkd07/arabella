@@ -393,6 +393,24 @@ pytest
 
 Tests use in-memory SQLite and a fake STT provider, injected through FastAPI dependency overrides, so they need **no database, network or API key**. Frontend type checking runs as part of `npm run build` (`tsc -b`).
 
+### Evaluation harness
+
+`backend/evaluation/` measures transcription accuracy on a reference set of your own recordings, as **word error rate (WER)** and **character error rate (CER)** per language tag. CER matters most for Indian scripts, where one wrong matra makes a whole word wrong.
+
+```bash
+cd backend && source .venv/bin/activate
+python -m evaluation add ~/Desktop/clip.m4a --id hinglish-01 --lang hi-en --ref "kal meeting hai at 5 pm"
+python -m evaluation run            # streams new clips to the configured provider; uses Gemini quota once per clip
+python -m evaluation score          # WER/CER per language for every cached run; no quota
+python -m evaluation show hinglish-01
+```
+
+- **Clips** are converted to 16 kHz mono PCM16 WAV (with macOS `afconvert`) and streamed in real-time 100 ms chunks, exactly like the browser.
+- **Transcripts are cached** per run label (default `provider-model`, or `--label`), clip and audio hash, so scoring and post-processing experiments cost no quota. `--force` re-runs.
+- **References** are written in the script you want the output in: romanized for Hinglish if that is the target, Devanagari or Malayalam script otherwise. Text is compared after Unicode NFC, lowercasing and removing punctuation.
+- **Language tags** group the scores: `hi`, `ml`, `en`, and `hi-en` or `ml-en` for code-switched speech.
+- Recordings (`data/clips/`) and cached transcripts (`results/`) are personal voice data and are git-ignored; `data/manifest.jsonl` holds the references.
+
 ---
 
 ## Deployment

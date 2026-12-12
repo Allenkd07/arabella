@@ -21,3 +21,7 @@ Thumbs.db
 
 # Local working notes
 PROGRESS.md
+
+# Evaluation recordings and cached transcripts (personal voice data)
+backend/evaluation/data/clips/
+backend/evaluation/results/

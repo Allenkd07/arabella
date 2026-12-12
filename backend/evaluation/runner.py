@@ -1,0 +1,158 @@
+"""Streams each clip through a speech-to-text provider and caches the transcript.
+
+The cache is keyed by run label, clip id and audio hash, so a clip reaches the provider only once:
+re-scoring, and later post-processing experiments, cost no quota.
+"""
+
+import asyncio
+import contextlib
+import json
+import re
+import time
+from collections.abc import Callable
+from dataclasses import asdict, dataclass
+from pathlib import Path
+
+from app.stt.base import SAMPLE_RATE, SpeechToTextError, SpeechToTextProvider, TranscriptEvent
+from evaluation.dataset import DATA_DIR, EVAL_DIR, Clip, audio_hash, read_pcm
+
+RESULTS_DIR = EVAL_DIR / "results"
+
+CHUNK_MS = 100  # same chunk size the browser worklet sends
+CHUNK_BYTES = SAMPLE_RATE * 2 * CHUNK_MS // 1000
+SETTLE_SEC = 1.5  # after the last final, as in the live route
+PENDING_IDLE_SEC = 3.0  # an interim is still open
+FLUSH_TIMEOUT_SEC = 10.0
+
+
+@dataclass(frozen=True)
+class Segment:
+    text: str
+    language: str | None
+
+
+@dataclass(frozen=True)
+class Transcript:
+    clip_id: str
+    audio_sha256: str
+    label: str
+    hypothesis: str
+    segments: list[Segment]
+    unfinished_interim: str  # text left as an interim when the provider went quiet; not part of the hypothesis
+    seconds: float
+
+
+async def transcribe(provider: SpeechToTextProvider, pcm: bytes, *, realtime: bool = True) -> tuple[list[Segment], str]:
+    """Sends audio in 100 ms chunks (paced like a live mic unless realtime=False) and collects final segments."""
+    finals: list[Segment] = []
+    interim = ""
+    last_event_at = time.monotonic()
+
+    async with provider.open_session() as session:
+
+        async def consume() -> None:
+            nonlocal interim, last_event_at
+            async for event in session.events():
+                _record(event, finals)
+                interim = event.text if event.type == "interim" else ""
+                last_event_at = time.monotonic()
+
+        def check_still_open() -> None:
+            if consumer.done():
+                consumer.result()  # surface a provider error mid-stream
+                # A partial transcript must not be cached as if it were the whole clip.
+                raise SpeechToTextError("The provider ended the session before the clip finished")
+
+        consumer = asyncio.create_task(consume())
+        try:
+            for offset in range(0, len(pcm), CHUNK_BYTES):
+                check_still_open()
+                await session.send_audio(pcm[offset : offset + CHUNK_BYTES])
+                # Yield even in fast mode, so the consumer keeps up and an early close is noticed.
+                await asyncio.sleep(CHUNK_MS / 1000 if realtime else 0)
+            check_still_open()
+            await session.end_audio()
+
+            stopped_at = time.monotonic()
+            while not consumer.done():
+                now = time.monotonic()
+                idle_limit = PENDING_IDLE_SEC if interim else SETTLE_SEC
+                remaining = min(
+                    idle_limit - (now - max(last_event_at, stopped_at)), FLUSH_TIMEOUT_SEC - (now - stopped_at)
+                )
+                if remaining <= 0:
+                    break
+                await asyncio.wait({consumer}, timeout=min(remaining, 0.1))
+            if consumer.done():
+                consumer.result()
+        finally:
+            consumer.cancel()
+            # Await it so a cancelled or failed task is never left dangling as the session closes.
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await consumer
+    return finals, interim
+
+
+def _record(event: TranscriptEvent, finals: list[Segment]) -> None:
+    if event.type == "final" and event.text.strip():
+        finals.append(Segment(text=event.text.strip(), language=event.language))
+
+
+_LABEL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+
+
+def result_path(label: str, clip_id: str, results_dir: Path = RESULTS_DIR) -> Path:
+    # The label becomes a directory name, so it must not contain path separators.
+    if not _LABEL.match(label):
+        raise ValueError(f"Run label {label!r} may only contain letters, digits, '.', '-' and '_'")
+    return results_dir / label / f"{clip_id}.json"
+
+
+def load_result(label: str, clip_id: str, results_dir: Path = RESULTS_DIR) -> Transcript | None:
+    path = result_path(label, clip_id, results_dir)
+    if not path.exists():
+        return None
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["segments"] = [Segment(**s) for s in data["segments"]]
+    return Transcript(**data)
+
+
+async def run(
+    provider: SpeechToTextProvider,
+    clips: list[Clip],
+    *,
+    label: str,
+    data_dir: Path = DATA_DIR,
+    results_dir: Path = RESULTS_DIR,
+    realtime: bool = True,
+    force: bool = False,
+    on_progress: Callable[[str, str], None] = lambda clip_id, status: None,
+) -> list[Transcript]:
+    """Transcribes clips one at a time (one live session each), skipping cached clips whose audio is unchanged."""
+    transcripts = []
+    for clip in clips:
+        pcm = read_pcm(data_dir / clip.audio)
+        digest = audio_hash(pcm)
+        cached = None if force else load_result(label, clip.id, results_dir)
+        if cached and cached.audio_sha256 == digest:
+            on_progress(clip.id, "cached")
+            transcripts.append(cached)
+            continue
+
+        started = time.monotonic()
+        segments, interim = await transcribe(provider, pcm, realtime=realtime)
+        transcript = Transcript(
+            clip_id=clip.id,
+            audio_sha256=digest,
+            label=label,
+            hypothesis=" ".join(s.text for s in segments),
+            segments=segments,
+            unfinished_interim=interim,
+            seconds=round(time.monotonic() - started, 2),
+        )
+        path = result_path(label, clip.id, results_dir)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(asdict(transcript), ensure_ascii=False, indent=2), encoding="utf-8")
+        on_progress(clip.id, "transcribed")
+        transcripts.append(transcript)
+    return transcripts

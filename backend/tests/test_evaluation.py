@@ -1,0 +1,200 @@
+import asyncio
+import json
+import wave
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
+import pytest
+
+from app.stt.base import SpeechToTextError, SpeechToTextProvider, SpeechToTextSession, TranscriptEvent
+from evaluation import runner
+from evaluation.dataset import Clip, add_clip, load_manifest, read_pcm
+from evaluation.metrics import count_errors, edit_distance, normalize
+from evaluation.report import render, score
+
+
+def test_normalize_drops_punctuation_and_danda_but_keeps_matras():
+    assert normalize("नमस्ते, दुनिया।  Hello!") == "नमस्ते दुनिया hello"
+    assert normalize("മലയാളം.") == "മലയാളം"
+
+
+def test_normalize_treats_composed_and_decomposed_text_as_equal():
+    composed, decomposed = "क़", "क़"  # क़ written two ways
+    assert normalize(composed) == normalize(decomposed)
+
+
+def test_edit_distance():
+    assert edit_distance("kitten", "sitting") == 3
+    assert edit_distance([], ["a"]) == 1
+    assert edit_distance(["a", "b"], ["a", "b"]) == 0
+
+
+def test_count_errors_wer_and_cer():
+    counts = count_errors("kal meeting hai", "kal meting hai bro")
+    assert (counts.word_edits, counts.words) == (2, 3)  # one substitution, one insertion
+    assert counts.wer == pytest.approx(2 / 3)
+    assert (counts.char_edits, counts.chars) == (4, 13)  # missing "e" + inserted "bro"
+
+
+def test_score_is_corpus_level_and_grouped_by_language():
+    clips = [
+        Clip(id="a", audio="clips/a.wav", language="hi-en", reference="one two three four"),
+        Clip(id="b", audio="clips/b.wav", language="hi-en", reference="five six"),
+        Clip(id="c", audio="clips/c.wav", language="ml", reference="ഒന്ന്"),
+    ]
+    transcripts = {
+        "a": _transcript("a", "one two three four"),
+        "b": _transcript("b", "five"),
+    }
+    report = score("run", clips, transcripts, {"a": "", "b": "", "c": ""})
+    assert report.per_language["hi-en"].wer == pytest.approx(1 / 6)  # 1 error over 6 words, not mean(0, 0.5)
+    assert report.missing == ["c"]
+    table = render([report], clips)
+    assert "hi-en" in table and "16.7%" in table and "no transcript for 1 clip(s): c" in table
+
+
+def test_load_manifest_rejects_duplicates(tmp_path):
+    manifest = tmp_path / "manifest.jsonl"
+    entry = {"id": "x", "audio": "clips/x.wav", "language": "en", "reference": "hi"}
+    manifest.write_text(json.dumps(entry) + "\n" + json.dumps(entry) + "\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="Duplicate"):
+        load_manifest(manifest)
+
+
+def test_read_pcm_rejects_wrong_format(tmp_path):
+    path = tmp_path / "stereo.wav"
+    _write_wav(path, rate=44_100, channels=2)
+    with pytest.raises(ValueError, match="expected 16000 Hz mono 16-bit"):
+        read_pcm(path)
+
+
+class ScriptedSession(SpeechToTextSession):
+    """Emits an interim then a final for every 5 chunks received."""
+
+    def __init__(self) -> None:
+        self.chunks = 0
+        self._queue: asyncio.Queue[TranscriptEvent | None] = asyncio.Queue()
+
+    async def send_audio(self, pcm: bytes) -> None:
+        self.chunks += 1
+        if self.chunks % 5 == 0:
+            n = self.chunks // 5
+            await self._queue.put(TranscriptEvent(type="interim", text=f"word{n}"))
+            await self._queue.put(TranscriptEvent(type="final", text=f"word{n}", language="en"))
+
+    async def end_audio(self) -> None:
+        await self._queue.put(None)
+
+    async def events(self) -> AsyncIterator[TranscriptEvent]:
+        while (event := await self._queue.get()) is not None:
+            yield event
+
+
+class ScriptedProvider(SpeechToTextProvider):
+    def __init__(self) -> None:
+        self.sessions = 0
+
+    @asynccontextmanager
+    async def open_session(self) -> AsyncIterator[ScriptedSession]:
+        self.sessions += 1
+        yield ScriptedSession()
+
+
+def test_run_transcribes_then_serves_from_cache(tmp_path):
+    data_dir, results_dir = tmp_path / "data", tmp_path / "results"
+    _write_wav(data_dir / "clips" / "a.wav", frames=16_000)  # 1 s = 10 chunks -> 2 finals
+    clips = [Clip(id="a", audio="clips/a.wav", language="en", reference="word1 word2")]
+    provider = ScriptedProvider()
+
+    first = asyncio.run(
+        runner.run(provider, clips, label="fake", data_dir=data_dir, results_dir=results_dir, realtime=False)
+    )
+    assert first[0].hypothesis == "word1 word2"
+    assert [s.language for s in first[0].segments] == ["en", "en"]
+
+    statuses = []
+    second = asyncio.run(
+        runner.run(
+            provider, clips, label="fake", data_dir=data_dir, results_dir=results_dir, realtime=False,
+            on_progress=lambda clip_id, status: statuses.append(status),
+        )
+    )
+    assert statuses == ["cached"] and provider.sessions == 1
+    assert second[0] == first[0]
+
+
+def test_run_retranscribes_when_audio_changes(tmp_path):
+    data_dir, results_dir = tmp_path / "data", tmp_path / "results"
+    _write_wav(data_dir / "clips" / "a.wav", frames=8_000)
+    clips = [Clip(id="a", audio="clips/a.wav", language="en", reference="word1")]
+    provider = ScriptedProvider()
+    asyncio.run(runner.run(provider, clips, label="fake", data_dir=data_dir, results_dir=results_dir, realtime=False))
+    _write_wav(data_dir / "clips" / "a.wav", frames=16_000)
+    result = asyncio.run(
+        runner.run(provider, clips, label="fake", data_dir=data_dir, results_dir=results_dir, realtime=False)
+    )
+    assert provider.sessions == 2 and result[0].hypothesis == "word1 word2"
+
+
+def test_score_skips_transcripts_of_older_recordings():
+    clips = [Clip(id="a", audio="clips/a.wav", language="en", reference="hello")]
+    report = score("run", clips, {"a": _transcript("a", "hello")}, {"a": "newer-audio"})
+    assert report.stale == ["a"] and report.overall.words == 0
+    assert "re-recorded since transcribed" in render([report], clips)
+
+
+class EarlyEndSession(ScriptedSession):
+    """The provider closes the session after the first final, as if it dropped mid-clip."""
+
+    async def send_audio(self, pcm: bytes) -> None:
+        await super().send_audio(pcm)
+        if self.chunks == 5:
+            await self._queue.put(None)
+
+
+class EarlyEndProvider(SpeechToTextProvider):
+    @asynccontextmanager
+    async def open_session(self) -> AsyncIterator[EarlyEndSession]:
+        yield EarlyEndSession()
+
+
+def test_run_does_not_cache_a_session_that_ended_early(tmp_path):
+    data_dir, results_dir = tmp_path / "data", tmp_path / "results"
+    _write_wav(data_dir / "clips" / "a.wav", frames=32_000)  # 20 chunks; the session ends after 5
+    clips = [Clip(id="a", audio="clips/a.wav", language="en", reference="word1 word2 word3 word4")]
+    with pytest.raises(SpeechToTextError, match="before the clip finished"):
+        asyncio.run(
+            runner.run(EarlyEndProvider(), clips, label="fake", data_dir=data_dir, results_dir=results_dir, realtime=False)
+        )
+    assert not runner.result_path("fake", "a", results_dir).exists()
+
+
+def test_run_label_cannot_escape_the_results_directory(tmp_path):
+    with pytest.raises(ValueError, match="Run label"):
+        runner.result_path("../outside", "a", tmp_path)
+
+
+def test_add_clip_reports_missing_and_unreadable_recordings(tmp_path):
+    manifest = tmp_path / "manifest.jsonl"
+    with pytest.raises(ValueError, match="Recording not found"):
+        add_clip(tmp_path / "nope.m4a", clip_id="a", language="en", reference="hi", manifest=manifest)
+    garbage = tmp_path / "garbage.m4a"
+    garbage.write_bytes(b"not audio")
+    with pytest.raises(ValueError, match="Could not convert"):
+        add_clip(garbage, clip_id="a", language="en", reference="hi", manifest=manifest)
+    assert not (tmp_path / "clips" / "a.wav").exists() and load_manifest(manifest) == []
+
+
+def _transcript(clip_id: str, text: str) -> runner.Transcript:
+    return runner.Transcript(
+        clip_id=clip_id, audio_sha256="", label="run", hypothesis=text, segments=[], unfinished_interim="", seconds=0
+    )
+
+
+def _write_wav(path, *, rate=16_000, channels=1, frames=1_600):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with wave.open(str(path), "wb") as wav:
+        wav.setnchannels(channels)
+        wav.setsampwidth(2)
+        wav.setframerate(rate)
+        wav.writeframes(b"\x01\x00" * frames * channels)
