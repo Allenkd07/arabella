@@ -5,7 +5,8 @@ from contextlib import asynccontextmanager
 import pytest
 
 from app.core.config import Settings
-from app.postprocess import get_transform
+from app.postprocess import pipeline
+from app.postprocess.numbers import normalize_numbers
 from app.postprocess.script import default_lexicon, parse_lexicon, to_mixed_script
 from app.stt.base import SpeechToTextProvider, SpeechToTextSession, TranscriptEvent
 from app.stt.postprocessed import PostProcessedProvider
@@ -53,14 +54,55 @@ def test_other_scripts_and_unknown_words_are_untouched():
     assert to_mixed_script("मुझे कल सुबह दिल्ली जाना है") == "मुझे कल सुबह दिल्ली जाना है"
 
 
-def test_unknown_script_setting_is_rejected():
-    with pytest.raises(ValueError):
-        get_transform("roman")
+def _settings(**overrides) -> Settings:
+    base = dict(database_url="sqlite://", stt_provider="gemini", gemini_api_key="k", gemini_model="m",
+                stt_mode="VERBATIM")
+    return Settings(_env_file=None, **base | overrides)  # ignore the developer's backend/.env
+
+
+def test_unknown_settings_and_steps_are_rejected():
+    with pytest.raises(ValueError, match="roman"):
+        pipeline(["roman"])
     with pytest.raises(ValueError, match="transcript_script"):
-        Settings(
-            database_url="sqlite://", stt_provider="gemini", gemini_api_key="k", gemini_model="m",
-            stt_mode="VERBATIM", transcript_script="roman",
-        )
+        _settings(transcript_script="roman")
+    with pytest.raises(ValueError, match="transcript_numbers"):
+        _settings(transcript_numbers="words")
+
+
+def test_settings_select_cleanup_steps():
+    assert _settings().cleanup_steps == []
+    assert _settings(transcript_script="mixed", transcript_numbers="normalized").cleanup_steps == ["mixed", "numbers"]
+
+
+def test_pipeline_runs_steps_in_a_fixed_order():
+    assert pipeline(["numbers", "mixed"])("Kal meeting hai at 5:00 P.M.") == "कल meeting है at 5 pm."
+
+
+@pytest.mark.parametrize(
+    ("raw", "clean"),
+    [
+        ("at 5:00 p.m. Please come", "at 5 pm. Please come"),
+        ("at 5:00 p.m. please come", "at 5 pm please come"),
+        ("meet at 5:00 p.m.", "meet at 5 pm."),
+        ("7:30 A.M. tomorrow", "7:30 am tomorrow"),
+        ("by 5pm, ok", "by 5 pm, ok"),
+        ("11 PM", "11 pm"),
+        ("5 बजे और 5:00 बजे", "5 बजे और 5 बजे"),
+        ("I paid 2,500 rupees, then 2,50,000 and 1,000,000.", "I paid 2500 rupees, then 250000 and 1000000."),
+        ("Rs.2,500 only", "Rs.2500 only"),
+    ],
+)
+def test_normalize_numbers(raw, clean):
+    assert normalize_numbers(raw) == clean
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["17:00 pm", "5:75 pm", "pick 1,2,3 now", "costs 1,500.50", "version 2.5 pm", "5 a month", "3:30 बजे", "10:00 बजे के बाद नहीं, 10:05"],
+)
+def test_normalize_numbers_leaves_other_text_alone(text):
+    expected = text.replace("10:00 बजे", "10 बजे")
+    assert normalize_numbers(text) == expected
 
 
 class _Session(SpeechToTextSession):

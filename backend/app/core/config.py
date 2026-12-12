@@ -1,5 +1,6 @@
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
 from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -21,9 +22,11 @@ class Settings(BaseSettings):
     stt_mode: str
     # Comma-separated BCP-47 codes; empty = automatic detection.
     stt_languages: str = ""
-    # Script of the output text: "as_is" keeps the engine's text; "mixed" writes Hindi words in Devanagari
-    # and English words in Latin letters (see app/postprocess/script.py).
-    transcript_script: str = "as_is"
+    # Clean-up of the engine's text (app/postprocess). "as_is" leaves it untouched.
+    # mixed: Hindi words in Devanagari, English words in Latin letters.
+    transcript_script: Literal["as_is", "mixed"] = "as_is"
+    # normalized: one number format ("5:00 p.m." -> "5 pm", "2,500" -> "2500").
+    transcript_numbers: Literal["as_is", "normalized"] = "as_is"
 
     # App-wide live sessions per day (Pacific time, like the Gemini quota); empty = no app-level cap.
     stt_daily_session_limit: int | None = None
@@ -42,19 +45,16 @@ class Settings(BaseSettings):
                 return "postgresql+psycopg://" + value[len(prefix):]
         return value
 
-    @field_validator("transcript_script")
-    @classmethod
-    def known_script(cls, value: str) -> str:
-        from app.postprocess import TRANSFORMS
-
-        if value not in TRANSFORMS:
-            raise ValueError(f"must be one of {sorted(TRANSFORMS)}")
-        return value
-
     @field_validator("stt_daily_session_limit", mode="before")
     @classmethod
     def empty_limit_is_none(cls, value: object) -> object:
         return None if value == "" else value
+
+    @property
+    def cleanup_steps(self) -> list[str]:
+        """Names of the app.postprocess steps these settings turn on."""
+        return [step for step, on in (("mixed", self.transcript_script == "mixed"),
+                                      ("numbers", self.transcript_numbers == "normalized")) if on]
 
     @property
     def language_codes(self) -> list[str]:

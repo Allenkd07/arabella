@@ -12,7 +12,7 @@ import sys
 from dataclasses import replace
 from pathlib import Path
 
-from app.postprocess import TRANSFORMS, get_transform
+from app.postprocess import pipeline
 from app.stt.base import SpeechToTextError
 from evaluation.dataset import DATA_DIR, add_clip, audio_hash, load_manifest, read_pcm
 from evaluation.metrics import count_errors, normalize
@@ -44,10 +44,19 @@ def _labels(given: list[str]) -> list[str]:
     return found
 
 
-def _postprocessed(transcript: Transcript, script: str) -> Transcript:
-    """Applies the app's clean-up to a cached raw transcript, segment by segment as the live route does."""
-    transform = get_transform(script)
+def _postprocessed(transcript: Transcript, clean: str) -> Transcript:
+    """Applies clean-up steps ("mixed", "mixed,numbers") to a cached raw transcript, segment by segment as
+    the live route does."""
+    transform = pipeline(clean.split(","))
     return replace(transcript, hypothesis=" ".join(transform(s.text) for s in transcript.segments))
+
+
+def _clean_spec(value: str) -> str:
+    try:
+        pipeline(value.split(","))
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(str(exc)) from None
+    return value
 
 
 def cmd_add(args: argparse.Namespace) -> None:
@@ -66,7 +75,7 @@ def cmd_run(args: argparse.Namespace) -> None:
     label = args.label or _default_label()
     print(f"Run label: {label}")
     try:
-        provider = build_engine()  # raw output is cached; clean-up is scored offline with --script
+        provider = build_engine()  # raw output is cached; clean-up is scored offline with --clean
     except RuntimeError as exc:  # e.g. GEMINI_API_KEY is not set
         sys.exit(f"Can't start the provider: {exc}. Set it in backend/.env.")
     try:
@@ -95,9 +104,9 @@ def cmd_score(args: argparse.Namespace) -> None:
     for label in _labels(args.labels):
         transcripts = {c.id: t for c in clips if (t := load_result(label, c.id))}
         reports.append(score(label, clips, transcripts, hashes))
-        for script in args.script:
-            processed = {clip_id: _postprocessed(t, script) for clip_id, t in transcripts.items()}
-            reports.append(score(f"{label} +{script}", clips, processed, hashes))
+        for clean in args.clean:
+            processed = {clip_id: _postprocessed(t, clean) for clip_id, t in transcripts.items()}
+            reports.append(score(f"{label} +{clean}", clips, processed, hashes))
     print(render(reports, clips))
 
 
@@ -115,7 +124,7 @@ def cmd_show(args: argparse.Namespace) -> None:
         if transcript.audio_sha256 != current:
             print(f"  {label}: transcript is of an older recording; run again to update")
             continue
-        for name, shown in [(label, transcript)] + [(f"{label} +{s}", _postprocessed(transcript, s)) for s in args.script]:
+        for name, shown in [(label, transcript)] + [(f"{label} +{c}", _postprocessed(transcript, c)) for c in args.clean]:
             counts = count_errors(clip.reference, shown.hypothesis)
             print(f"  {name}: WER {counts.wer:.1%}  CER {counts.cer:.1%}\n    hypothesis: {normalize(shown.hypothesis)}")
         if transcript.unfinished_interim:
@@ -143,15 +152,16 @@ def main() -> None:
     score_p = sub.add_parser("score", help="WER/CER per language for one or more run labels (default: all)")
     score_p.add_argument("labels", nargs="*")
     score_p.add_argument(
-        "--script", action="append", default=[], choices=sorted(set(TRANSFORMS) - {"as_is"}),
-        help="also score the cached transcripts after this clean-up (no quota); repeatable",
+        "--clean", action="append", default=[], type=_clean_spec, metavar="STEPS",
+        help="also score the cached transcripts after these clean-up steps, e.g. mixed or mixed,numbers "
+        "(no quota); repeatable",
     )
     score_p.set_defaults(func=cmd_score)
 
     show = sub.add_parser("show", help="compare reference and hypothesis for one clip")
     show.add_argument("clip_id")
     show.add_argument("label", nargs="?")
-    show.add_argument("--script", action="append", default=[], choices=sorted(set(TRANSFORMS) - {"as_is"}))
+    show.add_argument("--clean", action="append", default=[], type=_clean_spec, metavar="STEPS")
     show.set_defaults(func=cmd_show)
 
     args = parser.parse_args()

@@ -169,7 +169,7 @@ The frontend has **no runtime dependencies beyond React and React Router**. Mic 
 │   │   ├── schemas/                 # Pydantic request/response models
 │   │   ├── repositories/            # all SQL: owner-scoped transcriptions, daily usage counter
 │   │   ├── services/                # business rules, daily session quota
-│   │   ├── postprocess/             # deterministic clean-up: mixed-script Hindi-English (hinglish.tsv word list)
+│   │   ├── postprocess/             # deterministic clean-up steps: mixed script (hinglish.tsv), number format
 │   │   ├── stt/
 │   │   │   ├── base.py              # provider interface (Strategy), TranscriptEvent, SpeechToTextError
 │   │   │   ├── factory.py           # picks the provider from STT_PROVIDER, adds TRANSCRIPT_SCRIPT clean-up
@@ -261,6 +261,7 @@ All environment-specific settings come from environment variables, or from `back
 | `STT_MODE` | yes | `VERBATIM` | `VERBATIM` keeps every word; `SMART` removes fillers and formats |
 | `STT_LANGUAGES` | no | *(empty)* | Comma-separated BCP-47 hints, e.g. `hi-IN,en-IN`. **Empty = automatic detection** (recommended; it handles code-switching) |
 | `TRANSCRIPT_SCRIPT` | no | `as_is` | `mixed` writes Hindi words in Devanagari and English words in Latin letters ("कल meeting है"), whichever script the engine chose; words not in `app/postprocess/hinglish.tsv` are left as they are. `as_is` keeps the engine's text |
+| `TRANSCRIPT_NUMBERS` | no | `as_is` | `normalized` gives numbers the engine wrote as digits one format: `5:00 p.m.` → `5 pm`, `7:30 A.M.` → `7:30 am`, `5:00 बजे` → `5 बजे`, `2,50,000` → `250000` |
 | `STT_DAILY_SESSION_LIMIT` | no | *(empty)* | App-wide live sessions per day, reset at midnight Pacific like the Gemini quota. Set to ~80% of the model's requests-per-day limit ([AI Studio rate limits](https://aistudio.google.com/rate-limit)). Empty = no app-level cap |
 | `CORS_ORIGINS` | no | *(empty)* | Only needed if a different origin calls the API. Empty = same origin only |
 
@@ -405,13 +406,13 @@ cd backend && source .venv/bin/activate
 python -m evaluation add ~/Desktop/clip.m4a --id hinglish-01 --lang hi-en --ref "kal meeting hai at 5 pm"
 python -m evaluation run            # streams new clips to the configured provider; uses Gemini quota once per clip
 python -m evaluation score          # WER/CER per language for every cached run; no quota
-python -m evaluation score --script mixed   # also score the cached runs after the mixed-script clean-up
-python -m evaluation show hinglish-01 --script mixed
+python -m evaluation score --clean mixed --clean mixed,numbers   # also score after clean-up steps; no quota
+python -m evaluation show hinglish-01 --clean mixed,numbers
 ```
 
 - **Clips** are converted to 16 kHz mono PCM16 WAV (with macOS `afconvert`) and streamed in real-time 100 ms chunks, exactly like the browser.
-- **Transcripts are cached** per run label (default `provider-model-mode`, or `--label`), clip and audio hash, so scoring and post-processing experiments cost no quota. `--force` re-runs. `run` always caches the engine's raw text; clean-up is applied at scoring time with `--script`.
-- **References** are written in the target convention: mixed script for Hindi (Hindi words in Devanagari, English words in Latin, e.g. "कल meeting है"), Malayalam script for Malayalam. Text is compared after Unicode NFC, lowercasing, removing punctuation, and ignoring Devanagari nukta and chandrabindu (ज़्यादा = ज्यादा, माँ = मां).
+- **Transcripts are cached** per run label (default `provider-model-mode`, or `--label`), clip and audio hash, so scoring and post-processing experiments cost no quota. `--force` re-runs. `run` always caches the engine's raw text; clean-up is applied at scoring time with `--clean`.
+- **References** are written in the target convention: mixed script for Hindi (Hindi words in Devanagari, English words in Latin, e.g. "कल meeting है"), Malayalam script for Malayalam; numbers as digits (`5 pm`, `7:30`, `2500`). Text is compared after Unicode NFC, lowercasing, removing punctuation, and ignoring Devanagari nukta and chandrabindu (ज़्यादा = ज्यादा, माँ = मां).
 - **Language tags** group the scores: `hi`, `ml`, `en`, and `hi-en` or `ml-en` for code-switched speech.
 - Recordings (`data/clips/`) and cached transcripts (`results/`) are personal voice data and are git-ignored; `data/manifest.jsonl` holds the references.
 

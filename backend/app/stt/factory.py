@@ -1,7 +1,7 @@
 from functools import lru_cache
 
 from app.core.config import get_settings
-from app.postprocess import get_transform
+from app.postprocess import pipeline
 from app.stt.base import SpeechToTextProvider
 from app.stt.postprocessed import PostProcessedProvider
 
@@ -23,11 +23,11 @@ def build_engine() -> SpeechToTextProvider:
 
 @lru_cache
 def get_stt_provider() -> SpeechToTextProvider:
-    """The engine plus the clean-up selected by TRANSCRIPT_SCRIPT; this is what the live route uses."""
+    """The engine plus the clean-up selected by TRANSCRIPT_*; this is what the live route uses."""
     engine = build_engine()
-    script = get_settings().transcript_script
-    if script == "as_is":
+    steps = get_settings().cleanup_steps
+    if not steps:
         return engine
-    transform = get_transform(script)
-    transform("")  # load its word lists now, so a broken list fails at startup rather than mid-session
+    transform = pipeline(steps)
+    transform("")  # load word lists now, so a broken list fails at startup rather than mid-session
     return PostProcessedProvider(engine, transform)
