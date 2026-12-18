@@ -112,6 +112,13 @@ def cmd_import(args: argparse.Namespace) -> None:
         sys.exit(1)
 
 
+def clip_language_codes(tag: str) -> list[str]:
+    """Language hint for a clip's tag: "hi" -> ["hi-IN"]. Code-switched tags ("hi-en") get none, since the
+    engines take one language: they detect it themselves."""
+    tag = tag.strip().lower()
+    return [] if "-" in tag or not tag else [f"{tag}-IN"]
+
+
 def cmd_run(args: argparse.Namespace) -> None:
     from app.stt.factory import build_engine, engine_label
 
@@ -121,25 +128,34 @@ def cmd_run(args: argparse.Namespace) -> None:
         clips = [c for c in clips if c.id in set(args.clip)]
     if not clips:
         sys.exit("No clips to run. Add some with: python -m evaluation add")
-    label = args.label or engine_label()
+    label = args.label or engine_label(per_clip_language=args.clip_language)
     print(f"Run label: {label}")
+    # One engine per language hint; without --clip-language a single group using STT_LANGUAGES.
+    groups: dict[tuple[str, ...] | None, list] = {}
+    for clip in clips:
+        groups.setdefault(tuple(clip_language_codes(clip.language)) if args.clip_language else None, []).append(clip)
     try:
-        provider = build_engine()  # raw output is cached; clean-up is scored offline with --clean
-    except RuntimeError as exc:  # e.g. GEMINI_API_KEY is not set
-        sys.exit(f"Can't start the provider: {exc}. Set it in backend/.env.")
-    try:
-        asyncio.run(
-            run(
-                provider,
-                clips,
-                label=label,
-                data_dir=workspace.data_dir,
-                results_dir=workspace.results_dir,
-                realtime=not args.fast,
-                force=args.force,
-                on_progress=lambda clip_id, status: print(f"  {clip_id}: {status}", flush=True),
+        for codes, group in groups.items():
+            if codes is not None:
+                print(f"Language hint {', '.join(codes) or 'none (automatic detection)'}:")
+            try:
+                # Raw output is cached; clean-up is scored offline with --clean.
+                provider = build_engine(None if codes is None else list(codes))
+            except RuntimeError as exc:  # e.g. GEMINI_API_KEY is not set
+                sys.exit(f"Can't start the provider: {exc}. Set it in backend/.env.")
+            asyncio.run(
+                run(
+                    provider,
+                    group,
+                    label=label,
+                    data_dir=workspace.data_dir,
+                    results_dir=workspace.results_dir,
+                    realtime=not args.fast,
+                    force=args.force,
+                    on_progress=lambda clip_id, status: print(f"  {clip_id}: {status}", flush=True),
+                )
             )
-        )
+            del provider  # a local model is freed before the next group loads its own
     except SpeechToTextError as exc:
         # Clips finished before the failure are cached, so re-running continues from here.
         sys.exit(f"Stopped: {exc} (see the log for details). Finished clips are saved; run again to continue.")
@@ -224,6 +240,11 @@ def main() -> None:
     run_p.add_argument("--clip", nargs="*", help="only these clip ids")
     run_p.add_argument("--force", action="store_true", help="re-transcribe clips that are already cached")
     run_p.add_argument("--fast", action="store_true", help="send audio faster than real time")
+    run_p.add_argument(
+        "--clip-language", action="store_true",
+        help="tell the engine each clip's language (hi -> hi-IN; code-switched tags like hi-en: automatic) "
+        "instead of STT_LANGUAGES; cached under a label ending in -cliplang",
+    )
     run_p.set_defaults(func=cmd_run)
 
     score_p = sub.add_parser("score", parents=[common], help="WER/CER per language for one or more run labels (default: all)")
