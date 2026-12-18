@@ -158,8 +158,9 @@ def test_runner_waits_for_an_engine_that_ends_the_session_itself(monkeypatch):
         return httpx.Response(200, json={"transcript": "कल meeting है", "language_code": "hi-IN"})
 
     p = SarvamProvider(api_key="k", model="m", mode="transcribe", language_codes=[], transport=httpx.MockTransport(slow))
-    segments, _ = asyncio.run(runner.transcribe(p, _tone(1), realtime=False))
+    segments, _, finish = asyncio.run(runner.transcribe(p, _tone(1), realtime=False))
     assert [s.text for s in segments] == ["कल meeting है"]
+    assert 0.25 <= finish < 2  # the reply took 0.3 s after the audio ended
 
 
 def test_runner_refuses_to_cache_when_such_an_engine_does_not_finish(monkeypatch):

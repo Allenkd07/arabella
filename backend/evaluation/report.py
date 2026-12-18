@@ -1,5 +1,6 @@
 """Scores cached transcripts against the references, overall and per language tag."""
 
+import statistics
 from dataclasses import dataclass, field
 
 from evaluation.breakdown import Breakdown, breakdown
@@ -94,6 +95,78 @@ def render_breakdown(report: Report, clips: list[Clip]) -> str:
     lines.append(row("overall", report.breakdown_overall))
     if report.breakdown_overall.wrong_number:
         lines.append(f"Numbers wrong: {_share(report.breakdown_overall.wrong_number, report.breakdown_overall.words_number)}")
+    return "\n".join(lines)
+
+
+# ₹ per audio minute, excluding GST, by engine (the run label's first word). Gemini's price for live transcription
+# is not listed here: pass --price gemini=<₹ per minute> to include it.
+PRICES_INR_PER_MIN = {
+    "sarvam": 0.49,  # pay as you go, billed per second; docs.sarvam.ai/api-reference-docs/pricing (2026-12)
+    "whisper": 0.0,  # runs on your own machine
+}
+
+
+@dataclass(frozen=True)
+class SpeedCost:
+    label: str
+    wer: float
+    clips: int
+    audio_seconds: float
+    fast_audio_seconds: float  # audio of the clips run with --fast, whose session time is processing time
+    fast_seconds: float
+    finish_delays: list[float]  # seconds from end of audio to last text, in real-time runs (as a live user waits)
+    inr_per_min: float | None
+
+    @property
+    def inr_total(self) -> float | None:
+        return None if self.inr_per_min is None else self.inr_per_min * self.audio_seconds / 60
+
+
+def speed_cost(
+    report: Report, transcripts: dict[str, Transcript], durations: dict[str, float], prices: dict[str, float]
+) -> SpeedCost:
+    """Speed and cost of the clips scored in report. prices: engine name or full label -> ₹ per minute."""
+    scored = [transcripts[clip_id] for clip_id in report.per_clip]
+    fast = [t for t in scored if t.realtime is False]
+    engine = report.label.split("-")[0]
+    return SpeedCost(
+        label=report.label,
+        wer=report.overall.wer,
+        clips=len(scored),
+        audio_seconds=sum(durations[t.clip_id] for t in scored),
+        fast_audio_seconds=sum(durations[t.clip_id] for t in fast),
+        fast_seconds=sum(t.seconds for t in fast),
+        # In --fast runs all audio arrives at once, so the delay is processing time, not what a live user waits.
+        finish_delays=[t.finish_seconds for t in scored if t.realtime and t.finish_seconds is not None],
+        inr_per_min=prices.get(report.label, prices.get(engine)),
+    )
+
+
+def render_speed_cost(rows: list[SpeedCost]) -> str:
+    """One row per run: overall WER next to processing speed, waiting time after speech and price."""
+    widths = max([len(r.label) for r in rows] + [20])
+    header = (
+        f"{'run':<{widths}}  {'WER':>6}  {'audio':>7}  {'processing per audio min':>24}"
+        f"  {'wait after speech (median / max)':>32}  {'₹/min':>6}  {'₹ this run':>10}"
+    )
+    lines = ["Speed and cost", header, "-" * len(header)]
+    for r in rows:
+        processing = f"{r.fast_seconds / r.fast_audio_seconds * 60:.0f} s" if r.fast_audio_seconds else "-"
+        if r.finish_delays:
+            wait = f"{statistics.median(r.finish_delays):.1f} s / {max(r.finish_delays):.1f} s"
+        else:
+            wait = "-"
+        price = "-" if r.inr_per_min is None else f"{r.inr_per_min:.2f}"
+        total = "-" if r.inr_total is None else f"{r.inr_total:.2f}"
+        lines.append(
+            f"{r.label:<{widths}}  {r.wer:>6.1%}  {r.audio_seconds / 60:>5.1f} m  {processing:>24}"
+            f"  {wait:>32}  {price:>6}  {total:>10}"
+        )
+    lines.append(
+        "processing: from runs with --fast. wait: from runs without --fast (audio paced like a live mic), "
+        "recorded since 2026-12-19; run again with --force to measure older runs. "
+        "₹: excluding GST; --price ENGINE=₹ to set one."
+    )
     return "\n".join(lines)
 
 

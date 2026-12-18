@@ -42,11 +42,17 @@ class Transcript:
     hypothesis: str
     segments: list[Segment]
     unfinished_interim: str  # text left as an interim when the provider went quiet; not part of the hypothesis
-    seconds: float
+    seconds: float  # wall time of the whole session, including real-time pacing of the audio
+    # None in transcripts cached before these were recorded.
+    realtime: bool | None = None  # audio was paced like a live mic (False: run --fast)
+    finish_seconds: float | None = None  # from the end of the audio to the last text: what a user waits for
 
 
-async def transcribe(provider: SpeechToTextProvider, pcm: bytes, *, realtime: bool = True) -> tuple[list[Segment], str]:
-    """Sends audio in 100 ms chunks (paced like a live mic unless realtime=False) and collects final segments."""
+async def transcribe(
+    provider: SpeechToTextProvider, pcm: bytes, *, realtime: bool = True
+) -> tuple[list[Segment], str, float]:
+    """Sends audio in 100 ms chunks (paced like a live mic unless realtime=False) and collects final segments.
+    Also returns the seconds from the end of the audio to the last text event (0 if all text came before)."""
     finals: list[Segment] = []
     interim = ""
     last_event_at = time.monotonic()
@@ -100,7 +106,7 @@ async def transcribe(provider: SpeechToTextProvider, pcm: bytes, *, realtime: bo
             # Await it so a cancelled or failed task is never left dangling as the session closes.
             with contextlib.suppress(asyncio.CancelledError, Exception):
                 await consumer
-    return finals, interim
+    return finals, interim, round(max(0.0, last_event_at - stopped_at), 2)
 
 
 def _record(event: TranscriptEvent, finals: list[Segment]) -> None:
@@ -150,7 +156,7 @@ async def run(
             continue
 
         started = time.monotonic()
-        segments, interim = await transcribe(provider, pcm, realtime=realtime)
+        segments, interim, finish = await transcribe(provider, pcm, realtime=realtime)
         transcript = Transcript(
             clip_id=clip.id,
             audio_sha256=digest,
@@ -159,6 +165,8 @@ async def run(
             segments=segments,
             unfinished_interim=interim,
             seconds=round(time.monotonic() - started, 2),
+            realtime=realtime,
+            finish_seconds=finish,
         )
         path = result_path(label, clip.id, results_dir)
         path.parent.mkdir(parents=True, exist_ok=True)

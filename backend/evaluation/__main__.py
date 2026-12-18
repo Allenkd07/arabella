@@ -21,12 +21,12 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 from app.postprocess import pipeline
-from app.stt.base import SpeechToTextError
+from app.stt.base import SAMPLE_RATE, SpeechToTextError
 from evaluation.breakdown import explain
 from evaluation.dataset import DATA_DIR, MANIFEST, add_clip, audio_hash, load_manifest, read_pcm
 from evaluation.importer import import_folder
 from evaluation.metrics import count_errors, normalize
-from evaluation.report import render, render_breakdown, score
+from evaluation.report import PRICES_INR_PER_MIN, render, render_breakdown, render_speed_cost, score, speed_cost
 from evaluation.runner import RESULTS_DIR, Transcript, load_result, run
 
 
@@ -54,8 +54,23 @@ class Workspace:
         return cls(data_dir, data_dir / "results")
 
 
-def _audio_hashes(clips, workspace: Workspace) -> dict[str, str]:
-    return {clip.id: audio_hash(read_pcm(workspace.data_dir / clip.audio)) for clip in clips}
+def _audio_info(clips, workspace: Workspace) -> dict[str, tuple[str, float]]:
+    """Clip id -> (hash of its current audio, its length in seconds)."""
+    info = {}
+    for clip in clips:
+        pcm = read_pcm(workspace.data_dir / clip.audio)
+        info[clip.id] = (audio_hash(pcm), len(pcm) / (SAMPLE_RATE * 2))
+    return info
+
+
+def _price(value: str) -> tuple[str, float]:
+    name, sep, amount = value.partition("=")
+    try:
+        if not sep or not name:
+            raise ValueError
+        return name, float(amount)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"expected ENGINE=₹ per minute, e.g. gemini=0.5; got {value!r}") from None
 
 
 def _labels(given: list[str], workspace: Workspace) -> list[str]:
@@ -167,15 +182,20 @@ def cmd_score(args: argparse.Namespace) -> None:
     clips = load_manifest(workspace.manifest)
     if not clips:
         sys.exit("No clips in the manifest yet.")
-    hashes = _audio_hashes(clips, workspace)
-    reports = []
+    info = _audio_info(clips, workspace)
+    hashes = {clip_id: digest for clip_id, (digest, _) in info.items()}
+    durations = {clip_id: seconds for clip_id, (_, seconds) in info.items()}
+    prices = {**PRICES_INR_PER_MIN, **dict(args.price)}
+    reports, costs = [], []
     for label in _labels(args.labels, workspace):
         transcripts = {c.id: t for c in clips if (t := load_result(label, c.id, workspace.results_dir))}
         reports.append(score(label, clips, transcripts, hashes))
+        costs.append(speed_cost(reports[-1], transcripts, durations, prices))
         for clean in args.clean:
             processed = {clip_id: _postprocessed(t, clean) for clip_id, t in transcripts.items()}
             reports.append(score(f"{label} +{clean}", clips, processed, hashes))
     print(render(reports, clips))
+    print("\n" + render_speed_cost(costs))
     if args.breakdown:
         for report in reports:
             print("\n" + render_breakdown(report, clips))
@@ -258,6 +278,10 @@ def main() -> None:
         "--breakdown", action="store_true",
         help="also show why words were counted wrong: number/script/spacing format vs wrong words, "
         "and wrong words split into English and Indian-language words",
+    )
+    score_p.add_argument(
+        "--price", action="append", default=[], type=_price, metavar="ENGINE=INR",
+        help="₹ per audio minute for an engine (gemini, sarvam, whisper) or a full run label; repeatable",
     )
     score_p.set_defaults(func=cmd_score)
 

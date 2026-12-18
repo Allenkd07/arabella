@@ -213,3 +213,40 @@ def test_postprocessed_transcript_is_rewritten_segment_by_segment():
         unfinished_interim="", seconds=1.0,
     )
     assert _postprocessed(transcript, "mixed").hypothesis == "कल meeting है. मैंने order cancel किया"
+
+
+def test_speed_cost_uses_scored_clips_fast_runs_and_prices():
+    from dataclasses import replace
+
+    from evaluation.report import render_speed_cost, speed_cost
+
+    clips = [
+        Clip(id="a", audio="clips/a.wav", language="en", reference="hello world"),
+        Clip(id="b", audio="clips/b.wav", language="en", reference="good morning"),
+        Clip(id="c", audio="clips/c.wav", language="en", reference="not scored"),
+    ]
+    a = replace(_transcript("a", "hello world"), seconds=15, realtime=False, finish_seconds=1.0)
+    b = replace(_transcript("b", "good evening"), seconds=40, realtime=True, finish_seconds=3.0)
+    transcripts = {"a": a, "b": b}
+    report = score("sarvam-saaras-v4-transcribe", clips, transcripts, {"a": "", "b": ""})
+    durations = {"a": 30.0, "b": 30.0, "c": 600.0}
+    row = speed_cost(report, transcripts, durations, {"sarvam": 0.5})
+    assert (row.clips, row.audio_seconds, row.fast_audio_seconds, row.fast_seconds) == (2, 60.0, 30.0, 15)
+    assert row.finish_delays == [3.0]  # only the real-time run: a --fast run's delay is processing time
+    assert row.inr_total == 0.5 and row.wer == 0.25
+    text = render_speed_cost([row])
+    assert "30 s" in text and "3.0 s / 3.0 s" in text and "0.50" in text  # 15 s per 30 s of audio = 30 s/min
+    # A full label beats the engine's price; an unknown engine has none.
+    assert speed_cost(report, transcripts, durations, {"sarvam": 0.5, report.label: 0.1}).inr_per_min == 0.1
+    assert speed_cost(report, transcripts, durations, {}).inr_total is None
+
+
+def test_price_argument():
+    import argparse
+
+    from evaluation.__main__ import _price
+
+    assert _price("gemini=0.25") == ("gemini", 0.25)
+    for bad in ("gemini", "=1", "gemini=abc"):
+        with pytest.raises(argparse.ArgumentTypeError):
+            _price(bad)
