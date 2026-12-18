@@ -5,10 +5,14 @@ Every word edit that WER counts goes into exactly one bucket, so the buckets alw
   number   a number written in another format (5:00 p.m. / 5 pm, 2,500 / 2500)
   script   a word written in the other script (ऑर्डर / order, kal / कल), as listed in the clean-up word list
   spacing  the same letters split into words differently (മീൻകറിയും / മീൻ കറിയും)
+  other script  a wrong word written in a script the reference never uses: Malayalam speech written in
+           Cyrillic or Tamil letters, Hindi in Urdu script, romanized Malayalam. Usually the engine picked
+           the wrong language, or wrote the right sounds in the wrong alphabet
   wrong    everything else: the engine wrote a different word, dropped one or added one
 
 The buckets are measured as a ladder: the edits that disappear when numbers are written one way on both sides,
-then those that also disappear when both sides are put in one script, then spacing runs in what is left.
+then those that also disappear when both sides are put in one script, then spacing runs in what is left;
+of the remaining pairs, those whose hypothesis word is in a script absent from the reference are other script.
 
 Wrong words are also split by the language of the word (the reference word, or the added word for an
 insertion), as it is written: English (Latin letters, or a Devanagari spelling of an English word in the word
@@ -17,6 +21,7 @@ English word in Malayalam script as Indian language, since there is no Malayalam
 """
 
 import re
+import unicodedata
 from dataclasses import dataclass, fields
 
 from app.postprocess.numbers import normalize_numbers
@@ -32,10 +37,11 @@ class Breakdown:
     """Counts summed across clips, like ErrorCounts."""
 
     words: int = 0  # reference words, as WER counts them
-    edits: int = 0  # word edits, as WER counts them; = number + script + spacing + wrong
+    edits: int = 0  # word edits, as WER counts them; = number + script + spacing + other_script + wrong
     number: int = 0
     script: int = 0
     spacing: int = 0
+    other_script: int = 0
     wrong: int = 0
     wrong_en: int = 0  # wrong split by word language; the three add up to wrong
     wrong_indic: int = 0
@@ -50,7 +56,7 @@ class Breakdown:
 
 @dataclass(frozen=True)
 class WordError:
-    kind: str  # "spacing" or "wrong"
+    kind: str  # "spacing", "other script" or "wrong"
     reference: str  # reference words of this error, space-separated; "" for an insertion
     hypothesis: str  # hypothesis words; "" for a deletion
 
@@ -64,6 +70,15 @@ def word_language(word: str, lexicon: Lexicon | None = None) -> str:
     if _is_devanagari(word) and devanagari_key(word) in (lexicon or default_lexicon()).devanagari_to_english:
         return "en"
     return "indic"
+
+
+def writing_system(word: str) -> str | None:
+    """Unicode script of a word's first letter ("LATIN", "DEVANAGARI", "MALAYALAM", "CYRILLIC", …); None for
+    digits and symbols, which every script shares."""
+    for ch in word:
+        if ch.isalpha():
+            return unicodedata.name(ch, "UNKNOWN").split()[0]
+    return None
 
 
 def explain(reference: str, hypothesis: str, lexicon: Lexicon | None = None) -> tuple[Breakdown, list[WordError]]:
@@ -88,6 +103,12 @@ def explain(reference: str, hypothesis: str, lexicon: Lexicon | None = None) -> 
     errors = _errors(pairs)
     after_script = sum(len(e.pairs) for e in errors)
     spacing = sum(len(e.pairs) for e in errors if e.kind == "spacing")
+    reference_scripts = {writing_system(w) for w in ref} - {None}
+    for error in errors:  # wrong errors hold one pair each
+        hyp_script = writing_system(error.pairs[0].hyp_word or "")
+        if error.kind == "wrong" and reference_scripts and hyp_script and hyp_script not in reference_scripts:
+            error.kind = "other script"
+    other_script = sum(len(e.pairs) for e in errors if e.kind == "other script")
 
     wrong = dict.fromkeys(WORD_LANGUAGES, 0)
     for error in errors:
@@ -104,7 +125,8 @@ def explain(reference: str, hypothesis: str, lexicon: Lexicon | None = None) -> 
         number=edits - after_numbers,
         script=after_numbers - after_script,
         spacing=spacing,
-        wrong=after_script - spacing,
+        other_script=other_script,
+        wrong=after_script - spacing - other_script,
         wrong_en=wrong["en"],
         wrong_indic=wrong["indic"],
         wrong_number=wrong["number"],

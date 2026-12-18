@@ -69,7 +69,7 @@ def test_buckets_always_sum_to_edits():
     ]
     for reference, hypothesis in cases:
         b = breakdown(reference, hypothesis)
-        assert b.number + b.script + b.spacing + b.wrong == b.edits == count_errors(reference, hypothesis).word_edits
+        assert b.number + b.script + b.spacing + b.other_script + b.wrong == b.edits == count_errors(reference, hypothesis).word_edits
         assert b.wrong_en + b.wrong_indic + b.wrong_number == b.wrong
 
 
@@ -95,3 +95,35 @@ def _transcript(clip_id: str, text: str) -> Transcript:
     return Transcript(
         clip_id=clip_id, audio_sha256=clip_id, label="run", hypothesis=text, segments=[], unfinished_interim="", seconds=0
     )
+
+
+def test_words_in_a_script_the_reference_never_uses_are_other_script():
+    # Malayalam speech written in Cyrillic and in Tamil letters: the engine picked the wrong language.
+    b, errors = explain("ഞാൻ നാളെ ഓഫീസിൽ വരില്ല", "нян нали офисил верилля")
+    assert (b.other_script, b.wrong, b.edits) == (4, 0, 4)
+    assert errors[0] == WordError("other script", "ഞാൻ", "нян")
+    b = breakdown("ഇന്ന് നല്ല മഴ", "இந்த நல்ல மழை")
+    assert (b.other_script, b.wrong) == (3, 0)
+
+
+def test_hindi_in_urdu_script_and_romanized_malayalam_are_other_script():
+    assert breakdown("क्या आप मुझे बता सकते हैं", "کیا آپ مجھے بتا سکتے ہیں").other_script == 6
+    assert breakdown("ഞാൻ നാളെ വരില്ല", "njan nale varilla").other_script == 3
+
+
+def test_scripts_the_reference_uses_and_digits_stay_ordinary_wrong_words():
+    # hi-en uses both Devanagari and Latin, so a misheard word in either is an ordinary wrong word.
+    b = breakdown("कल meeting है at 5 pm", "कल meating है at 6 pm")
+    assert (b.other_script, b.wrong) == (0, 2)
+    # Deletions have no hypothesis word, so they stay wrong.
+    b = breakdown("ഞാൻ നാളെ വരില്ല", "нян")
+    assert (b.other_script, b.wrong) == (1, 2)
+    assert b.wrong_en + b.wrong_indic + b.wrong_number == b.wrong
+
+
+def test_writing_system():
+    from evaluation.breakdown import writing_system
+
+    assert [writing_system(w) for w in ("कल", "meeting", "ഞാൻ", "нян", "کیا", "2500")] == [
+        "DEVANAGARI", "LATIN", "MALAYALAM", "CYRILLIC", "ARABIC", None,
+    ]

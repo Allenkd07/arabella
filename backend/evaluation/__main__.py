@@ -185,9 +185,12 @@ def cmd_show(args: argparse.Namespace) -> None:
             print(f"  {name}: WER {counts.wer:.1%}  CER {counts.cer:.1%}\n    hypothesis: {normalize(shown.hypothesis)}")
             why, errors = explain(clip.reference, shown.hypothesis)
             if why.edits:
-                print(f"    edits: {why.number} number, {why.script} script, {why.spacing} spacing, {why.wrong} wrong")
+                print(
+                    f"    edits: {why.number} number, {why.script} script, {why.spacing} spacing, "
+                    f"{why.other_script} other script, {why.wrong} wrong"
+                )
             for error in errors:
-                print(f"      {error.kind:<8} {error.reference or '(nothing)'} -> {error.hypothesis or '(nothing)'}")
+                print(f"      {error.kind:<12} {error.reference or '(nothing)'} -> {error.hypothesis or '(nothing)'}")
         if transcript.unfinished_interim:
             print(f"    left unfinished: {transcript.unfinished_interim}")
 

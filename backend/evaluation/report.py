@@ -77,14 +77,14 @@ def render(reports: list[Report], clips: list[Clip]) -> str:
 def render_breakdown(report: Report, clips: list[Clip]) -> str:
     """Why the words were wrong, for one run: edits by kind, then wrong words by the word's language."""
     header = (
-        f"{'language':<12}{'words':>6}{'edits':>7}{'number':>8}{'script':>8}{'spacing':>9}{'wrong':>7}"
+        f"{'language':<12}{'words':>6}{'edits':>7}{'number':>8}{'script':>8}{'spacing':>9}{'other script':>14}{'wrong':>7}"
         f"{'English words wrong':>23}{'Indian-language words wrong':>31}"
     )
     lines = [f"Why words were counted wrong: {report.label}", header, "-" * len(header)]
 
     def row(name: str, b: Breakdown) -> str:
         return (
-            f"{name:<12}{b.words:>6}{b.edits:>7}{b.number:>8}{b.script:>8}{b.spacing:>9}{b.wrong:>7}"
+            f"{name:<12}{b.words:>6}{b.edits:>7}{b.number:>8}{b.script:>8}{b.spacing:>9}{b.other_script:>14}{b.wrong:>7}"
             f"{_share(b.wrong_en, b.words_en):>23}{_share(b.wrong_indic, b.words_indic):>31}"
         )
 
