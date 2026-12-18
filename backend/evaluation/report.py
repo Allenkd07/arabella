@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass, field
 
+from evaluation.breakdown import Breakdown, breakdown
 from evaluation.dataset import Clip
 from evaluation.metrics import ErrorCounts, count_errors
 from evaluation.runner import Transcript
@@ -13,6 +14,8 @@ class Report:
     per_clip: dict[str, ErrorCounts] = field(default_factory=dict)
     per_language: dict[str, ErrorCounts] = field(default_factory=dict)
     overall: ErrorCounts = field(default_factory=ErrorCounts)
+    breakdown_per_language: dict[str, Breakdown] = field(default_factory=dict)
+    breakdown_overall: Breakdown = field(default_factory=Breakdown)
     missing: list[str] = field(default_factory=list)  # clips with no cached transcript for this label
     stale: list[str] = field(default_factory=list)  # cached transcript is of an older recording of the clip
 
@@ -34,6 +37,9 @@ def score(
         report.per_clip[clip.id] = counts
         report.per_language[clip.language] = report.per_language.get(clip.language, ErrorCounts()) + counts
         report.overall += counts
+        why = breakdown(clip.reference, transcript.hypothesis)
+        report.breakdown_per_language[clip.language] = report.breakdown_per_language.get(clip.language, Breakdown()) + why
+        report.breakdown_overall += why
     return report
 
 
@@ -66,6 +72,33 @@ def render(reports: list[Report], clips: list[Clip]) -> str:
                 f"(run again to update): {', '.join(report.stale)}"
             )
     return "\n".join(lines)
+
+
+def render_breakdown(report: Report, clips: list[Clip]) -> str:
+    """Why the words were wrong, for one run: edits by kind, then wrong words by the word's language."""
+    header = (
+        f"{'language':<12}{'words':>6}{'edits':>7}{'number':>8}{'script':>8}{'spacing':>9}{'wrong':>7}"
+        f"{'English words wrong':>23}{'Indian-language words wrong':>31}"
+    )
+    lines = [f"Why words were counted wrong: {report.label}", header, "-" * len(header)]
+
+    def row(name: str, b: Breakdown) -> str:
+        return (
+            f"{name:<12}{b.words:>6}{b.edits:>7}{b.number:>8}{b.script:>8}{b.spacing:>9}{b.wrong:>7}"
+            f"{_share(b.wrong_en, b.words_en):>23}{_share(b.wrong_indic, b.words_indic):>31}"
+        )
+
+    for lang in sorted({clip.language for clip in clips}):
+        lines.append(row(lang, report.breakdown_per_language.get(lang, Breakdown())))
+    lines.append("-" * len(header))
+    lines.append(row("overall", report.breakdown_overall))
+    if report.breakdown_overall.wrong_number:
+        lines.append(f"Numbers wrong: {_share(report.breakdown_overall.wrong_number, report.breakdown_overall.words_number)}")
+    return "\n".join(lines)
+
+
+def _share(part: int, whole: int) -> str:
+    return f"{part}/{whole} {part / whole:.1%}" if whole else "-"
 
 
 def _pct(rate: float, denominator: int) -> str:

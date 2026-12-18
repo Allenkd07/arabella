@@ -407,12 +407,14 @@ python -m evaluation add ~/Desktop/clip.m4a --id hinglish-01 --lang hi-en --ref 
 python -m evaluation run            # streams new clips to the configured provider; uses Gemini quota once per clip
 python -m evaluation score          # WER/CER per language for every cached run; no quota
 python -m evaluation score --clean mixed --clean mixed,numbers   # also score after clean-up steps; no quota
+python -m evaluation score --breakdown                         # also show why words were counted wrong
 python -m evaluation show hinglish-01 --clean mixed,numbers
 ```
 
 - **Clips** are converted to 16 kHz mono PCM16 WAV (with macOS `afconvert`) and streamed in real-time 100 ms chunks, exactly like the browser.
 - **Transcripts are cached** per run label (default `provider-model-mode`, or `--label`), clip and audio hash, so scoring and post-processing experiments cost no quota. `--force` re-runs. `run` always caches the engine's raw text; clean-up is applied at scoring time with `--clean`.
 - **References** are written in the target convention: mixed script for Hindi (Hindi words in Devanagari, English words in Latin, e.g. "कल meeting है"), Malayalam script for Malayalam; numbers as digits (`5 pm`, `7:30`, `2500`). Text is compared after Unicode NFC, lowercasing, removing punctuation, and ignoring Devanagari nukta and chandrabindu (ज़्यादा = ज्यादा, माँ = मां).
+- **Error breakdown** (`--breakdown`; `show` lists each error): every word edit is put in one bucket: *number* (another number format), *script* (the same word in the other script, per the clean-up word list `hinglish.tsv`), *spacing* (words joined or split differently) or *wrong* (a different, missing or extra word). The buckets add up to the WER numerator. Wrong words are also split into English and Indian-language words, judged by how the word is written. A romanized word missing from the word list counts as wrong.
 - **Language tags** group the scores: `hi`, `ml`, `en`, and `hi-en` or `ml-en` for code-switched speech.
 - Recordings (`data/clips/`) and cached transcripts (`results/`) are personal voice data and are git-ignored; `data/manifest.jsonl` holds the references.
 

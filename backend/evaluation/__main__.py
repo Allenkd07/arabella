@@ -3,6 +3,7 @@
   python -m evaluation add ~/Desktop/clip.m4a --id hinglish-01 --lang hi-en --ref "kal meeting hai at 5 pm"
   python -m evaluation run                      # transcribe new clips with the configured provider (uses quota)
   python -m evaluation score [LABEL ...]        # score cached transcripts; no quota
+  python -m evaluation score --breakdown        # also: format errors vs wrong words, English vs Indian words
   python -m evaluation show CLIP_ID [LABEL]     # reference vs hypothesis for one clip
 """
 
@@ -14,9 +15,10 @@ from pathlib import Path
 
 from app.postprocess import pipeline
 from app.stt.base import SpeechToTextError
+from evaluation.breakdown import explain
 from evaluation.dataset import DATA_DIR, add_clip, audio_hash, load_manifest, read_pcm
 from evaluation.metrics import count_errors, normalize
-from evaluation.report import render, score
+from evaluation.report import render, render_breakdown, score
 from evaluation.runner import RESULTS_DIR, Transcript, load_result, run
 
 
@@ -108,6 +110,9 @@ def cmd_score(args: argparse.Namespace) -> None:
             processed = {clip_id: _postprocessed(t, clean) for clip_id, t in transcripts.items()}
             reports.append(score(f"{label} +{clean}", clips, processed, hashes))
     print(render(reports, clips))
+    if args.breakdown:
+        for report in reports:
+            print("\n" + render_breakdown(report, clips))
 
 
 def cmd_show(args: argparse.Namespace) -> None:
@@ -127,6 +132,11 @@ def cmd_show(args: argparse.Namespace) -> None:
         for name, shown in [(label, transcript)] + [(f"{label} +{c}", _postprocessed(transcript, c)) for c in args.clean]:
             counts = count_errors(clip.reference, shown.hypothesis)
             print(f"  {name}: WER {counts.wer:.1%}  CER {counts.cer:.1%}\n    hypothesis: {normalize(shown.hypothesis)}")
+            why, errors = explain(clip.reference, shown.hypothesis)
+            if why.edits:
+                print(f"    edits: {why.number} number, {why.script} script, {why.spacing} spacing, {why.wrong} wrong")
+            for error in errors:
+                print(f"      {error.kind:<8} {error.reference or '(nothing)'} -> {error.hypothesis or '(nothing)'}")
         if transcript.unfinished_interim:
             print(f"    left unfinished: {transcript.unfinished_interim}")
 
@@ -155,6 +165,11 @@ def main() -> None:
         "--clean", action="append", default=[], type=_clean_spec, metavar="STEPS",
         help="also score the cached transcripts after these clean-up steps, e.g. mixed or mixed,numbers "
         "(no quota); repeatable",
+    )
+    score_p.add_argument(
+        "--breakdown", action="store_true",
+        help="also show why words were counted wrong: number/script/spacing format vs wrong words, "
+        "and wrong words split into English and Indian-language words",
     )
     score_p.set_defaults(func=cmd_score)
 
