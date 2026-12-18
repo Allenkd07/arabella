@@ -175,7 +175,9 @@ The frontend has **no runtime dependencies beyond React and React Router**. Mic 
 │   │   │   ├── factory.py           # picks the provider from STT_PROVIDER, adds TRANSCRIPT_SCRIPT clean-up
 │   │   │   ├── postprocessed.py     # decorator applying the clean-up to every event
 │   │   │   ├── gemini_live.py       # Gemini Live adapter (streaming) + error mapping
-│   │   │   └── sarvam.py            # Sarvam REST adapter: buffers audio, cuts at quiet moments, one request per ≤25 s
+│   │   │   ├── buffered.py          # base for whole-recording engines: buffers audio, cuts parts at quiet moments
+│   │   │   ├── sarvam.py            # Sarvam REST adapter, one request per part of ≤25 s
+│   │   │   └── whisper.py           # local faster-whisper adapter (optional, requirements-whisper.txt)
 │   │   └── main.py                  # app setup, middleware, static frontend
 │   ├── alembic/versions/            # 0001 transcriptions, 0002 owner_id, 0003 daily usage
 │   ├── tests/                       # pytest suite
@@ -256,14 +258,16 @@ All environment-specific settings come from environment variables, or from `back
 | Variable | Required | Example | Description |
 |---|---|---|---|
 | `DATABASE_URL` | yes | `postgresql+psycopg://postgres:<password>@localhost:5433/speech_to_text` | Render's `postgres://` URLs are converted automatically |
-| `STT_PROVIDER` | yes | `gemini` | Speech-to-text engine (Strategy): `gemini` (Gemini Live, streaming) or `sarvam` (Sarvam REST API; text arrives in parts of up to 25 s, no interim text) |
+| `STT_PROVIDER` | yes | `gemini` | Speech-to-text engine (Strategy): `gemini` (Gemini Live, streaming), `sarvam` (Sarvam REST API) or `whisper` (local, free; `pip install -r requirements-whisper.txt`). Sarvam and Whisper send text in parts of up to 25/30 s, with no interim text |
 | `GEMINI_API_KEY` | for `gemini` | — | Server-side only; never sent to the browser |
 | `GEMINI_MODEL` | no | `gemini-3.5-transcribe-live` | Live transcription model |
 | `STT_MODE` | no | `VERBATIM` | `VERBATIM` keeps every word; `SMART` removes fillers and formats |
 | `SARVAM_API_KEY` | for `sarvam` | — | From [dashboard.sarvam.ai](https://dashboard.sarvam.ai); server-side only. Billed per second of audio sent |
 | `SARVAM_MODEL` | no | `saaras:v4` | Sarvam speech-to-text model |
 | `SARVAM_MODE` | no | `transcribe` | `transcribe`, `verbatim`, `codemix` (English words in Latin letters), `translit` or `translate` |
-| `STT_LANGUAGES` | no | *(empty)* | Comma-separated BCP-47 hints, e.g. `hi-IN,en-IN`. **Empty = automatic detection** (recommended; it handles code-switching). Sarvam uses a single code such as `ml-IN`; several codes mean automatic detection |
+| `WHISPER_MODEL` | no | `large-v3-turbo` | faster-whisper model name or local folder; downloads on first use (large-v3-turbo ≈ 1.6 GB) |
+| `WHISPER_DEVICE` / `WHISPER_COMPUTE_TYPE` | no | `auto` / `int8` | `int8` is fastest on CPU; use `cuda` / `float16` on an NVIDIA GPU |
+| `STT_LANGUAGES` | no | *(empty)* | Comma-separated BCP-47 hints, e.g. `hi-IN,en-IN`. **Empty = automatic detection** (recommended; it handles code-switching). Sarvam and Whisper use a single code such as `ml-IN`; several codes mean automatic detection |
 | `TRANSCRIPT_SCRIPT` | no | `as_is` | `mixed` writes Hindi words in Devanagari and English words in Latin letters ("कल meeting है"), whichever script the engine chose; words not in `app/postprocess/hinglish.tsv` are left as they are. `as_is` keeps the engine's text |
 | `TRANSCRIPT_NUMBERS` | no | `as_is` | `normalized` gives numbers the engine wrote as digits one format: `5:00 p.m.` → `5 pm`, `7:30 A.M.` → `7:30 am`, `5:00 बजे` → `5 बजे`, `2,50,000` → `250000` |
 | `STT_DAILY_SESSION_LIMIT` | no | *(empty)* | App-wide live sessions per day, reset at midnight Pacific like the Gemini quota. Set to ~80% of the model's requests-per-day limit ([AI Studio rate limits](https://aistudio.google.com/rate-limit)). Empty = no app-level cap |

@@ -16,7 +16,7 @@ class Settings(BaseSettings):
 
     database_url: str
 
-    # "gemini" (Gemini Live, streaming) or "sarvam" (Sarvam speech-to-text REST API).
+    # "gemini" (Gemini Live, streaming), "sarvam" (Sarvam REST API) or "whisper" (local faster-whisper).
     stt_provider: str
     # Checked when the selected provider starts, so a Sarvam-only setup needs no Gemini key and vice versa.
     gemini_api_key: str = ""
@@ -26,6 +26,10 @@ class Settings(BaseSettings):
     sarvam_model: str = "saaras:v4"
     # transcribe (default), verbatim, codemix (English words in Latin letters), translit or translate.
     sarvam_mode: str = "transcribe"
+    # Any faster-whisper model name (tiny … large-v3, large-v3-turbo) or a local model folder.
+    whisper_model: str = "large-v3-turbo"
+    whisper_device: str = "auto"  # auto, cpu or cuda
+    whisper_compute_type: str = "int8"  # int8 is fastest on CPU; float16 on GPU
     # Comma-separated BCP-47 codes; empty = automatic detection.
     stt_languages: str = ""
     # Clean-up of the engine's text (app/postprocess). "as_is" leaves it untouched.

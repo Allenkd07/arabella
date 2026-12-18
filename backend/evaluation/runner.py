@@ -23,6 +23,9 @@ CHUNK_BYTES = SAMPLE_RATE * 2 * CHUNK_MS // 1000
 SETTLE_SEC = 1.5  # after the last final, as in the live route
 PENDING_IDLE_SEC = 3.0  # an interim is still open
 FLUSH_TIMEOUT_SEC = 10.0
+# An engine that ends the session itself (Sarvam, Whisper) may still be working through the clip's parts when
+# it ends, e.g. local Whisper in --fast mode. Offline nobody is waiting, so it gets the clip's length plus this.
+FINISH_GRACE_SEC = 60.0
 
 
 @dataclass(frozen=True)
@@ -74,12 +77,15 @@ async def transcribe(provider: SpeechToTextProvider, pcm: bytes, *, realtime: bo
             await session.end_audio()
 
             stopped_at = time.monotonic()
+            timeout = FLUSH_TIMEOUT_SEC
+            if session.ends_when_done:
+                timeout = max(timeout, len(pcm) / (SAMPLE_RATE * 2) + FINISH_GRACE_SEC)
             while not consumer.done():
                 now = time.monotonic()
                 # An engine that ends the session itself is waited for; otherwise quiet is taken as the end.
                 idle_limit = float("inf") if session.ends_when_done else PENDING_IDLE_SEC if interim else SETTLE_SEC
                 remaining = min(
-                    idle_limit - (now - max(last_event_at, stopped_at)), FLUSH_TIMEOUT_SEC - (now - stopped_at)
+                    idle_limit - (now - max(last_event_at, stopped_at)), timeout - (now - stopped_at)
                 )
                 if remaining <= 0:
                     break
@@ -88,7 +94,7 @@ async def transcribe(provider: SpeechToTextProvider, pcm: bytes, *, realtime: bo
                 consumer.result()
             elif session.ends_when_done:
                 # Its text is still on the way: a partial transcript must not be cached as the whole clip.
-                raise SpeechToTextError(f"The provider did not finish within {FLUSH_TIMEOUT_SEC:.0f} s of the clip's end")
+                raise SpeechToTextError(f"The provider did not finish within {timeout:.0f} s of the clip's end")
         finally:
             consumer.cancel()
             # Await it so a cancelled or failed task is never left dangling as the session closes.

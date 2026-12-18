@@ -1,0 +1,3 @@
+-r requirements.txt
+# Local Whisper engine (STT_PROVIDER=whisper); not installed in the Docker image.
+faster-whisper==1.2.1

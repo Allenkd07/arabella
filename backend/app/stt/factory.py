@@ -1,3 +1,4 @@
+import re
 from functools import lru_cache
 
 from app.core.config import get_settings
@@ -27,6 +28,15 @@ def build_engine() -> SpeechToTextProvider:
             mode=settings.sarvam_mode,
             language_codes=settings.language_codes,
         )
+    if settings.stt_provider == "whisper":
+        from app.stt.whisper import WhisperProvider
+
+        return WhisperProvider(
+            model=settings.whisper_model,
+            device=settings.whisper_device,
+            compute_type=settings.whisper_compute_type,
+            language_codes=settings.language_codes,
+        )
     raise ValueError(f"Unknown STT provider: {settings.stt_provider}")
 
 
@@ -36,11 +46,13 @@ def engine_label() -> str:
     settings = get_settings()
     if settings.stt_provider == "sarvam":
         label = f"sarvam-{settings.sarvam_model}-{settings.sarvam_mode.lower()}"
+    elif settings.stt_provider == "whisper":
+        label = f"whisper-{settings.whisper_model.rstrip('/').split('/')[-1]}-{settings.whisper_compute_type}"
     else:
         label = f"{settings.stt_provider}-{settings.gemini_model}-{settings.stt_mode.lower()}"
     if settings.language_codes:
         label += "-" + "_".join(settings.language_codes)
-    return label.replace(":", "-")  # labels are directory names
+    return re.sub(r"[^A-Za-z0-9._-]", "-", label)  # labels are directory names
 
 
 @lru_cache

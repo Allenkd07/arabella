@@ -11,7 +11,8 @@ from app.core.config import get_settings
 from app.stt import sarvam
 from app.stt.base import QUOTA_MESSAGE, UNAVAILABLE_MESSAGE, SpeechToTextError, SpeechToTextProvider, TranscriptEvent
 from app.stt.factory import engine_label
-from app.stt.sarvam import BYTES_PER_SEC, SarvamProvider, quiet_cut
+from app.stt.buffered import BYTES_PER_SEC, quiet_cut
+from app.stt.sarvam import SarvamProvider
 from evaluation import runner
 
 
@@ -69,7 +70,7 @@ def test_long_audio_is_cut_at_a_quiet_moment_and_sent_in_order():
     events = asyncio.run(transcribe(provider(fake), pcm))
     assert [e.text for e in events] == [f"part {n}" for n in range(1, len(fake.requests) + 1)]
     parts = [r["pcm"] for r in fake.requests]
-    assert all(len(part) <= sarvam.MAX_CHUNK_SEC * BYTES_PER_SEC for part in parts)
+    assert all(len(part) <= sarvam.MAX_PART_SEC * BYTES_PER_SEC for part in parts)
     assert 23 * BYTES_PER_SEC <= len(parts[0]) <= 24 * BYTES_PER_SEC
     assert b"".join(parts) == pcm  # nothing lost or repeated
 
@@ -79,7 +80,7 @@ def test_one_huge_chunk_is_still_cut_into_parts_within_the_limit():
     pcm = _tone(70)
     asyncio.run(transcribe(provider(fake), pcm, chunk=len(pcm)))
     parts = [r["pcm"] for r in fake.requests]
-    assert len(parts) == 3 and all(len(part) <= sarvam.MAX_CHUNK_SEC * BYTES_PER_SEC for part in parts)
+    assert len(parts) == 3 and all(len(part) <= sarvam.MAX_PART_SEC * BYTES_PER_SEC for part in parts)
     assert b"".join(parts) == pcm
 
 
@@ -163,6 +164,7 @@ def test_runner_waits_for_an_engine_that_ends_the_session_itself(monkeypatch):
 
 def test_runner_refuses_to_cache_when_such_an_engine_does_not_finish(monkeypatch):
     monkeypatch.setattr(runner, "FLUSH_TIMEOUT_SEC", 0.1)
+    monkeypatch.setattr(runner, "FINISH_GRACE_SEC", 0.0)  # waits the clip's length (1 s), then gives up
 
     async def hang(request):
         await asyncio.sleep(5)
