@@ -5,18 +5,26 @@
   python -m evaluation score [LABEL ...]        # score cached transcripts; no quota
   python -m evaluation score --breakdown        # also: format errors vs wrong words, English vs Indian words
   python -m evaluation show CLIP_ID [LABEL]     # reference vs hypothesis for one clip
+
+Your own audio: import a folder into a workspace of its own, then pass the same --data to every command.
+
+  python -m evaluation import ~/calls --data ~/calls-eval --lang hi-en
+  python -m evaluation run --data ~/calls-eval
+  python -m evaluation score --data ~/calls-eval --breakdown
 """
 
 import argparse
 import asyncio
+import shlex
 import sys
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from app.postprocess import pipeline
 from app.stt.base import SpeechToTextError
 from evaluation.breakdown import explain
-from evaluation.dataset import DATA_DIR, add_clip, audio_hash, load_manifest, read_pcm
+from evaluation.dataset import DATA_DIR, MANIFEST, add_clip, audio_hash, load_manifest, read_pcm
+from evaluation.importer import import_folder
 from evaluation.metrics import count_errors, normalize
 from evaluation.report import render, render_breakdown, score
 from evaluation.runner import RESULTS_DIR, Transcript, load_result, run
@@ -33,16 +41,41 @@ def _default_label() -> str:
     return label
 
 
-def _audio_hashes(clips) -> dict[str, str]:
-    return {clip.id: audio_hash(read_pcm(DATA_DIR / clip.audio)) for clip in clips}
+@dataclass(frozen=True)
+class Workspace:
+    """Where clips, their manifest and cached transcripts live: the built-in reference set, or a --data folder."""
+
+    data_dir: Path
+    results_dir: Path
+
+    @property
+    def manifest(self) -> Path:
+        return self.data_dir / MANIFEST.name
+
+    @property
+    def data_flag(self) -> str:
+        """" --data DIR" for hints about the next command; empty for the built-in set."""
+        return "" if self.data_dir == DATA_DIR else f" --data {shlex.quote(str(self.data_dir))}"
+
+    @classmethod
+    def from_args(cls, args: argparse.Namespace) -> "Workspace":
+        if not args.data:
+            return cls(DATA_DIR, RESULTS_DIR)
+        data_dir = Path(args.data).expanduser().resolve()
+        return cls(data_dir, data_dir / "results")
 
 
-def _labels(given: list[str]) -> list[str]:
+def _audio_hashes(clips, workspace: Workspace) -> dict[str, str]:
+    return {clip.id: audio_hash(read_pcm(workspace.data_dir / clip.audio)) for clip in clips}
+
+
+def _labels(given: list[str], workspace: Workspace) -> list[str]:
     if given:
         return given
-    found = sorted(p.name for p in RESULTS_DIR.iterdir() if p.is_dir()) if RESULTS_DIR.exists() else []
+    results = workspace.results_dir
+    found = sorted(p.name for p in results.iterdir() if p.is_dir()) if results.exists() else []
     if not found:
-        sys.exit("No runs yet. Transcribe the clips first: python -m evaluation run")
+        sys.exit(f"No runs yet. Transcribe the clips first: python -m evaluation run{workspace.data_flag}")
     return found
 
 
@@ -62,14 +95,39 @@ def _clean_spec(value: str) -> str:
 
 
 def cmd_add(args: argparse.Namespace) -> None:
-    clip = add_clip(Path(args.source).expanduser(), clip_id=args.id, language=args.lang, reference=args.ref)
-    print(f"Added {clip.id} ({clip.language}) -> data/{clip.audio}")
+    workspace = Workspace.from_args(args)
+    workspace.data_dir.mkdir(parents=True, exist_ok=True)
+    clip = add_clip(
+        Path(args.source).expanduser(), clip_id=args.id, language=args.lang, reference=args.ref, manifest=workspace.manifest
+    )
+    print(f"Added {clip.id} ({clip.language}) -> {workspace.data_dir / clip.audio}")
+
+
+def cmd_import(args: argparse.Namespace) -> None:
+    workspace = Workspace.from_args(args)
+    workspace.data_dir.mkdir(parents=True, exist_ok=True)
+    result = import_folder(
+        Path(args.folder).expanduser(),
+        workspace.manifest,
+        language=args.lang,
+        on_progress=lambda clip_id, status: print(f"  {clip_id}: {status}", flush=True),
+    )
+    print(f"\nAdded {len(result.added)}, already imported {len(result.skipped)}, failed {len(result.failed)}.")
+    for name, reason in result.failed.items():
+        print(f"  {name}: {reason}")
+    if result.failed:
+        print("Fix these and run the same import again; imported clips are kept.")
+    if result.added or result.skipped:
+        print(f"Transcribe with: python -m evaluation run{workspace.data_flag}")
+    if result.failed:
+        sys.exit(1)
 
 
 def cmd_run(args: argparse.Namespace) -> None:
     from app.stt.factory import build_engine
 
-    clips = load_manifest()
+    workspace = Workspace.from_args(args)
+    clips = load_manifest(workspace.manifest)
     if args.clip:
         clips = [c for c in clips if c.id in set(args.clip)]
     if not clips:
@@ -86,6 +144,8 @@ def cmd_run(args: argparse.Namespace) -> None:
                 provider,
                 clips,
                 label=label,
+                data_dir=workspace.data_dir,
+                results_dir=workspace.results_dir,
                 realtime=not args.fast,
                 force=args.force,
                 on_progress=lambda clip_id, status: print(f"  {clip_id}: {status}", flush=True),
@@ -94,17 +154,18 @@ def cmd_run(args: argparse.Namespace) -> None:
     except SpeechToTextError as exc:
         # Clips finished before the failure are cached, so re-running continues from here.
         sys.exit(f"Stopped: {exc} (see the log for details). Finished clips are saved; run again to continue.")
-    print(f"\nScore it with: python -m evaluation score {label}")
+    print(f"\nScore it with: python -m evaluation score {label}{workspace.data_flag}")
 
 
 def cmd_score(args: argparse.Namespace) -> None:
-    clips = load_manifest()
+    workspace = Workspace.from_args(args)
+    clips = load_manifest(workspace.manifest)
     if not clips:
         sys.exit("No clips in the manifest yet.")
-    hashes = _audio_hashes(clips)
+    hashes = _audio_hashes(clips, workspace)
     reports = []
-    for label in _labels(args.labels):
-        transcripts = {c.id: t for c in clips if (t := load_result(label, c.id))}
+    for label in _labels(args.labels, workspace):
+        transcripts = {c.id: t for c in clips if (t := load_result(label, c.id, workspace.results_dir))}
         reports.append(score(label, clips, transcripts, hashes))
         for clean in args.clean:
             processed = {clip_id: _postprocessed(t, clean) for clip_id, t in transcripts.items()}
@@ -116,13 +177,14 @@ def cmd_score(args: argparse.Namespace) -> None:
 
 
 def cmd_show(args: argparse.Namespace) -> None:
-    clip = next((c for c in load_manifest() if c.id == args.clip_id), None)
+    workspace = Workspace.from_args(args)
+    clip = next((c for c in load_manifest(workspace.manifest) if c.id == args.clip_id), None)
     if clip is None:
         sys.exit(f"No clip {args.clip_id!r} in the manifest")
     print(f"{clip.id} ({clip.language})\n  reference : {normalize(clip.reference)}")
-    current = audio_hash(read_pcm(DATA_DIR / clip.audio))
-    for label in _labels([args.label] if args.label else []):
-        transcript = load_result(label, clip.id)
+    current = audio_hash(read_pcm(workspace.data_dir / clip.audio))
+    for label in _labels([args.label] if args.label else [], workspace):
+        transcript = load_result(label, clip.id, workspace.results_dir)
         if transcript is None:
             print(f"  {label}: not transcribed")
             continue
@@ -144,22 +206,35 @@ def cmd_show(args: argparse.Namespace) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(prog="python -m evaluation", description="Arabella evaluation harness")
     sub = parser.add_subparsers(dest="command", required=True)
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument(
+        "--data", metavar="DIR",
+        help="workspace folder for your own clips (manifest.jsonl, clips/, results/); default: the built-in set",
+    )
 
-    add = sub.add_parser("add", help="add a recording and its correct transcript to the reference set")
+    add = sub.add_parser("add", parents=[common], help="add a recording and its correct transcript to the reference set")
     add.add_argument("source", help="audio file (m4a, mp3, wav, … anything macOS can read)")
     add.add_argument("--id", required=True, help="short unique id, e.g. hinglish-01")
     add.add_argument("--lang", required=True, help="language tag: hi, ml, en, hi-en, ml-en, …")
     add.add_argument("--ref", required=True, help="the correct transcript")
     add.set_defaults(func=cmd_add)
 
-    run_p = sub.add_parser("run", help="transcribe clips with the configured provider and cache the results")
+    imp = sub.add_parser(
+        "import", parents=[common],
+        help="add a folder of recordings with transcripts.csv/.tsv (file, reference, language) or a .txt per recording",
+    )
+    imp.add_argument("folder")
+    imp.add_argument("--lang", help="language tag for clips without a language column, e.g. hi-en")
+    imp.set_defaults(func=cmd_import)
+
+    run_p = sub.add_parser("run", parents=[common], help="transcribe clips with the configured provider and cache the results")
     run_p.add_argument("--label", help="name for this run (default: provider-model)")
     run_p.add_argument("--clip", nargs="*", help="only these clip ids")
     run_p.add_argument("--force", action="store_true", help="re-transcribe clips that are already cached")
     run_p.add_argument("--fast", action="store_true", help="send audio faster than real time")
     run_p.set_defaults(func=cmd_run)
 
-    score_p = sub.add_parser("score", help="WER/CER per language for one or more run labels (default: all)")
+    score_p = sub.add_parser("score", parents=[common], help="WER/CER per language for one or more run labels (default: all)")
     score_p.add_argument("labels", nargs="*")
     score_p.add_argument(
         "--clean", action="append", default=[], type=_clean_spec, metavar="STEPS",
@@ -173,7 +248,7 @@ def main() -> None:
     )
     score_p.set_defaults(func=cmd_score)
 
-    show = sub.add_parser("show", help="compare reference and hypothesis for one clip")
+    show = sub.add_parser("show", parents=[common], help="compare reference and hypothesis for one clip")
     show.add_argument("clip_id")
     show.add_argument("label", nargs="?")
     show.add_argument("--clean", action="append", default=[], type=_clean_spec, metavar="STEPS")

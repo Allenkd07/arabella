@@ -411,7 +411,14 @@ python -m evaluation score --breakdown                         # also show why w
 python -m evaluation show hinglish-01 --clean mixed,numbers
 ```
 
-- **Clips** are converted to 16 kHz mono PCM16 WAV (with macOS `afconvert`) and streamed in real-time 100 ms chunks, exactly like the browser.
+- **Your own audio:** `import` adds a folder of recordings to a separate workspace; pass the same `--data` to `run`, `score` and `show`. The folder holds either `transcripts.csv` / `transcripts.tsv` (header row: `file`, `reference`, optional `language`; `transcript`/`text` and `audio`/`path` also work) or a `.txt` transcript next to each recording (language from `--lang`). Clip ids come from file names. Problems are listed per file and the rest are imported; running the same import again skips clips already imported.
+
+  ```bash
+  python -m evaluation import ~/calls --data ~/calls-eval --lang hi-en
+  python -m evaluation run --data ~/calls-eval
+  python -m evaluation score --data ~/calls-eval --breakdown
+  ```
+- **Clips** are converted to 16 kHz mono PCM16 WAV (with `ffmpeg` if installed, otherwise macOS `afconvert`) and streamed in real-time 100 ms chunks, exactly like the browser.
 - **Transcripts are cached** per run label (default `provider-model-mode`, or `--label`), clip and audio hash, so scoring and post-processing experiments cost no quota. `--force` re-runs. `run` always caches the engine's raw text; clean-up is applied at scoring time with `--clean`.
 - **References** are written in the target convention: mixed script for Hindi (Hindi words in Devanagari, English words in Latin, e.g. "कल meeting है"), Malayalam script for Malayalam; numbers as digits (`5 pm`, `7:30`, `2500`). Text is compared after Unicode NFC, lowercasing, removing punctuation, and ignoring Devanagari nukta and chandrabindu (ज़्यादा = ज्यादा, माँ = मां).
 - **Error breakdown** (`--breakdown`; `show` lists each error): every word edit is put in one bucket: *number* (another number format), *script* (the same word in the other script, per the clean-up word list `hinglish.tsv`), *spacing* (words joined or split differently) or *wrong* (a different, missing or extra word). The buckets add up to the WER numerator. Wrong words are also split into English and Indian-language words, judged by how the word is written. A romanized word missing from the word list counts as wrong.

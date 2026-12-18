@@ -3,6 +3,7 @@
 import hashlib
 import json
 import re
+import shutil
 import subprocess
 import wave
 from dataclasses import asdict, dataclass
@@ -61,29 +62,47 @@ def audio_hash(pcm: bytes) -> str:
 
 
 def add_clip(source: Path, *, clip_id: str, language: str, reference: str, manifest: Path = MANIFEST) -> Clip:
-    """Converts any audio macOS can read (m4a, mp3, wav…) to the contract format and appends it to the manifest."""
-    if not _CLIP_ID.match(clip_id):
-        raise ValueError("Clip id must be lowercase letters, digits, '-' or '_'")
-    if not reference.strip():
-        raise ValueError("Reference transcript is empty")
+    """Converts a recording to the contract format and appends it to the manifest."""
     if any(clip.id == clip_id for clip in load_manifest(manifest)):
         raise ValueError(f"Clip id {clip_id!r} already exists")
+    return append_clip(source, clip_id=clip_id, language=language, reference=reference, manifest=manifest)
+
+
+def append_clip(source: Path, *, clip_id: str, language: str, reference: str, manifest: Path) -> Clip:
+    """add_clip without the duplicate check, for callers that already checked the whole manifest once."""
+    if not _CLIP_ID.match(clip_id):
+        raise ValueError("Clip id must be lowercase letters, digits, '-' or '_'")
+    if not language.strip():
+        raise ValueError("Language tag is empty")
+    if not reference.strip():
+        raise ValueError("Reference transcript is empty")
     if not source.is_file():
         raise ValueError(f"Recording not found: {source}")
     target = manifest.parent / "clips" / f"{clip_id}.wav"
     target.parent.mkdir(parents=True, exist_ok=True)
-    # afconvert ships with macOS: 16-bit little-endian PCM at 16 kHz, downmixed to mono.
-    converted = subprocess.run(
-        ["afconvert", "-f", "WAVE", "-d", f"LEI16@{SAMPLE_RATE}", "-c", "1", str(source), str(target)],
-        capture_output=True,
-        text=True,
-    )
-    if converted.returncode != 0:
-        target.unlink(missing_ok=True)
-        detail = (converted.stderr or converted.stdout).strip()
-        raise ValueError(f"Could not convert {source.name}: {detail or 'afconvert failed'}")
-    read_pcm(target)  # verify the conversion
-    clip = Clip(id=clip_id, audio=f"clips/{clip_id}.wav", language=language, reference=reference.strip())
+    convert_audio(source, target)
+    clip = Clip(id=clip_id, audio=f"clips/{clip_id}.wav", language=language.strip(), reference=reference.strip())
     with manifest.open("a", encoding="utf-8") as fh:
         fh.write(json.dumps(asdict(clip), ensure_ascii=False) + "\n")
     return clip
+
+
+def convert_audio(source: Path, target: Path) -> None:
+    """Writes source (m4a, mp3, wav, ogg, …) as 16 kHz mono 16-bit WAV. Uses ffmpeg when it is installed,
+    otherwise afconvert, which ships with macOS."""
+    if shutil.which("ffmpeg"):
+        command = ["ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-i", str(source),
+                   "-ac", "1", "-ar", str(SAMPLE_RATE), "-c:a", "pcm_s16le", "-f", "wav", str(target)]
+    elif shutil.which("afconvert"):
+        command = ["afconvert", "-f", "WAVE", "-d", f"LEI16@{SAMPLE_RATE}", "-c", "1", str(source), str(target)]
+    else:
+        raise ValueError("Converting audio needs ffmpeg (or afconvert on macOS); install ffmpeg")
+    converted = subprocess.run(command, capture_output=True, text=True)
+    try:
+        if converted.returncode != 0:
+            detail = (converted.stderr or converted.stdout).strip()
+            raise ValueError(f"Could not convert {source.name}: {detail or command[0] + ' failed'}")
+        read_pcm(target)  # verify the conversion
+    except ValueError:
+        target.unlink(missing_ok=True)
+        raise
