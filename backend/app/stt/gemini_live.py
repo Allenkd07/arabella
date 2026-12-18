@@ -6,12 +6,17 @@ from contextlib import asynccontextmanager
 from google import genai
 from google.genai import types
 
-from app.stt.base import SAMPLE_RATE, SpeechToTextError, SpeechToTextProvider, SpeechToTextSession, TranscriptEvent
+from app.stt.base import (
+    QUOTA_MESSAGE,
+    SAMPLE_RATE,
+    UNAVAILABLE_MESSAGE,
+    SpeechToTextError,
+    SpeechToTextProvider,
+    SpeechToTextSession,
+    TranscriptEvent,
+)
 
 logger = logging.getLogger(__name__)
-
-QUOTA_MESSAGE = "Arabella has reached its transcription limit for now. Please try again later."
-UNAVAILABLE_MESSAGE = "Transcription is unavailable right now. Please try again in a moment."
 
 # Exhausted quota and depleted prepaid billing credits both mean "over the limit" to a user.
 _QUOTA_PATTERN = re.compile(r"\b429\b|resource_exhausted|quota|rate limit|credits are depleted")

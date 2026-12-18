@@ -64,7 +64,7 @@ async def _forward_transcripts(websocket: WebSocket, session: SpeechToTextSessio
         progress.changed.set()
 
 
-async def _settle(forwarder: asyncio.Task, progress: _Progress) -> None:
+async def _settle(forwarder: asyncio.Task, progress: _Progress, session: SpeechToTextSession) -> None:
     """After stop, waits for the provider's remaining text until it goes quiet.
 
     Waiting for the provider to end its turn is not enough: if the last segment was finalised before
@@ -74,12 +74,16 @@ async def _settle(forwarder: asyncio.Task, progress: _Progress) -> None:
     while not forwarder.done():
         now = time.monotonic()
         idle_limit = PENDING_IDLE_SEC if progress.interim_pending else SETTLE_SEC
+        if session.ends_when_done:  # the engine ends the session itself; wait for it up to the hard timeout
+            idle_limit = float("inf")
         remaining = min(
             idle_limit - (now - max(progress.last_event_at, stopped_at)),
             FLUSH_TIMEOUT_SEC - (now - stopped_at),
         )
         if remaining <= 0:
-            if progress.interim_pending:
+            if session.ends_when_done:
+                logger.warning("Provider did not finish within %s s of stop; the rest of the transcript is lost", FLUSH_TIMEOUT_SEC)
+            elif progress.interim_pending:
                 logger.info("Provider left an interim segment unfinalised; the client keeps it")
             return
         # Wake on new events too: a final arriving during the wait shortens the remaining idle limit.
@@ -126,7 +130,7 @@ async def _run_session(websocket: WebSocket, provider: SpeechToTextProvider) -> 
                 done, _ = await asyncio.wait({pump, forwarder}, return_when=asyncio.FIRST_COMPLETED)
                 if pump in done:
                     pump.result()  # re-raises a client disconnect
-                    await _settle(forwarder, progress)
+                    await _settle(forwarder, progress, session)
                 else:
                     forwarder.result()  # re-raises a provider error
             finally:

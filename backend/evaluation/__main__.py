@@ -30,17 +30,6 @@ from evaluation.report import render, render_breakdown, score
 from evaluation.runner import RESULTS_DIR, Transcript, load_result, run
 
 
-def _default_label() -> str:
-    """Every setting that changes the provider's output is in the label, so a config change never reuses old results."""
-    from app.core.config import get_settings
-
-    settings = get_settings()
-    label = f"{settings.stt_provider}-{settings.gemini_model}-{settings.stt_mode.lower()}"
-    if settings.language_codes:
-        label += "-" + "_".join(settings.language_codes)
-    return label
-
-
 @dataclass(frozen=True)
 class Workspace:
     """Where clips, their manifest and cached transcripts live: the built-in reference set, or a --data folder."""
@@ -124,7 +113,7 @@ def cmd_import(args: argparse.Namespace) -> None:
 
 
 def cmd_run(args: argparse.Namespace) -> None:
-    from app.stt.factory import build_engine
+    from app.stt.factory import build_engine, engine_label
 
     workspace = Workspace.from_args(args)
     clips = load_manifest(workspace.manifest)
@@ -132,7 +121,7 @@ def cmd_run(args: argparse.Namespace) -> None:
         clips = [c for c in clips if c.id in set(args.clip)]
     if not clips:
         sys.exit("No clips to run. Add some with: python -m evaluation add")
-    label = args.label or _default_label()
+    label = args.label or engine_label()
     print(f"Run label: {label}")
     try:
         provider = build_engine()  # raw output is cached; clean-up is scored offline with --clean

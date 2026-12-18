@@ -16,10 +16,16 @@ class Settings(BaseSettings):
 
     database_url: str
 
+    # "gemini" (Gemini Live, streaming) or "sarvam" (Sarvam speech-to-text REST API).
     stt_provider: str
-    gemini_api_key: str
-    gemini_model: str
-    stt_mode: str
+    # Checked when the selected provider starts, so a Sarvam-only setup needs no Gemini key and vice versa.
+    gemini_api_key: str = ""
+    gemini_model: str = "gemini-3.5-transcribe-live"
+    stt_mode: str = "VERBATIM"
+    sarvam_api_key: str = ""
+    sarvam_model: str = "saaras:v4"
+    # transcribe (default), verbatim, codemix (English words in Latin letters), translit or translate.
+    sarvam_mode: str = "transcribe"
     # Comma-separated BCP-47 codes; empty = automatic detection.
     stt_languages: str = ""
     # Clean-up of the engine's text (app/postprocess). "as_is" leaves it untouched.

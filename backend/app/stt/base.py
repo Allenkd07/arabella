@@ -22,6 +22,11 @@ class SpeechToTextError(Exception):
     """Provider failure carrying a message that is safe to show users; details belong in the logs."""
 
 
+# User-safe messages shared by the engines.
+QUOTA_MESSAGE = "Arabella has reached its transcription limit for now. Please try again later."
+UNAVAILABLE_MESSAGE = "Transcription is unavailable right now. Please try again in a moment."
+
+
 class SpeechToTextSession(ABC):
     @abstractmethod
     async def send_audio(self, pcm: bytes) -> None: ...
@@ -33,6 +38,13 @@ class SpeechToTextSession(ABC):
     @abstractmethod
     def events(self) -> AsyncIterator[TranscriptEvent]:
         """Yield transcript events until the session is finished."""
+
+    @property
+    def ends_when_done(self) -> bool:
+        """True if events() ends by itself after end_audio(), once the text of all sent audio is out. Callers
+        then wait for that, up to their hard timeout, instead of taking a quiet spell as the end. Streaming
+        engines that keep the session open, like Gemini Live, leave it False."""
+        return False
 
 
 class SpeechToTextProvider(ABC):

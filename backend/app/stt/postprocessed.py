@@ -21,6 +21,10 @@ class PostProcessedSession(SpeechToTextSession):
     async def end_audio(self) -> None:
         await self._inner.end_audio()
 
+    @property
+    def ends_when_done(self) -> bool:
+        return self._inner.ends_when_done
+
     async def events(self) -> AsyncIterator[TranscriptEvent]:
         # Interims are transformed too, so text does not change script when it becomes final.
         async for event in self._inner.events():

@@ -76,7 +76,8 @@ async def transcribe(provider: SpeechToTextProvider, pcm: bytes, *, realtime: bo
             stopped_at = time.monotonic()
             while not consumer.done():
                 now = time.monotonic()
-                idle_limit = PENDING_IDLE_SEC if interim else SETTLE_SEC
+                # An engine that ends the session itself is waited for; otherwise quiet is taken as the end.
+                idle_limit = float("inf") if session.ends_when_done else PENDING_IDLE_SEC if interim else SETTLE_SEC
                 remaining = min(
                     idle_limit - (now - max(last_event_at, stopped_at)), FLUSH_TIMEOUT_SEC - (now - stopped_at)
                 )
@@ -85,6 +86,9 @@ async def transcribe(provider: SpeechToTextProvider, pcm: bytes, *, realtime: bo
                 await asyncio.wait({consumer}, timeout=min(remaining, 0.1))
             if consumer.done():
                 consumer.result()
+            elif session.ends_when_done:
+                # Its text is still on the way: a partial transcript must not be cached as the whole clip.
+                raise SpeechToTextError(f"The provider did not finish within {FLUSH_TIMEOUT_SEC:.0f} s of the clip's end")
         finally:
             consumer.cancel()
             # Await it so a cancelled or failed task is never left dangling as the session closes.

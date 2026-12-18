@@ -174,7 +174,8 @@ The frontend has **no runtime dependencies beyond React and React Router**. Mic 
 │   │   │   ├── base.py              # provider interface (Strategy), TranscriptEvent, SpeechToTextError
 │   │   │   ├── factory.py           # picks the provider from STT_PROVIDER, adds TRANSCRIPT_SCRIPT clean-up
 │   │   │   ├── postprocessed.py     # decorator applying the clean-up to every event
-│   │   │   └── gemini_live.py       # Gemini adapter + error mapping
+│   │   │   ├── gemini_live.py       # Gemini Live adapter (streaming) + error mapping
+│   │   │   └── sarvam.py            # Sarvam REST adapter: buffers audio, cuts at quiet moments, one request per ≤25 s
 │   │   └── main.py                  # app setup, middleware, static frontend
 │   ├── alembic/versions/            # 0001 transcriptions, 0002 owner_id, 0003 daily usage
 │   ├── tests/                       # pytest suite
@@ -255,11 +256,14 @@ All environment-specific settings come from environment variables, or from `back
 | Variable | Required | Example | Description |
 |---|---|---|---|
 | `DATABASE_URL` | yes | `postgresql+psycopg://postgres:<password>@localhost:5433/speech_to_text` | Render's `postgres://` URLs are converted automatically |
-| `STT_PROVIDER` | yes | `gemini` | Speech-to-text implementation (Strategy) |
-| `GEMINI_API_KEY` | yes | — | Server-side only; never sent to the browser |
-| `GEMINI_MODEL` | yes | `gemini-3.5-transcribe-live` | Live transcription model |
-| `STT_MODE` | yes | `VERBATIM` | `VERBATIM` keeps every word; `SMART` removes fillers and formats |
-| `STT_LANGUAGES` | no | *(empty)* | Comma-separated BCP-47 hints, e.g. `hi-IN,en-IN`. **Empty = automatic detection** (recommended; it handles code-switching) |
+| `STT_PROVIDER` | yes | `gemini` | Speech-to-text engine (Strategy): `gemini` (Gemini Live, streaming) or `sarvam` (Sarvam REST API; text arrives in parts of up to 25 s, no interim text) |
+| `GEMINI_API_KEY` | for `gemini` | — | Server-side only; never sent to the browser |
+| `GEMINI_MODEL` | no | `gemini-3.5-transcribe-live` | Live transcription model |
+| `STT_MODE` | no | `VERBATIM` | `VERBATIM` keeps every word; `SMART` removes fillers and formats |
+| `SARVAM_API_KEY` | for `sarvam` | — | From [dashboard.sarvam.ai](https://dashboard.sarvam.ai); server-side only. Billed per second of audio sent |
+| `SARVAM_MODEL` | no | `saaras:v4` | Sarvam speech-to-text model |
+| `SARVAM_MODE` | no | `transcribe` | `transcribe`, `verbatim`, `codemix` (English words in Latin letters), `translit` or `translate` |
+| `STT_LANGUAGES` | no | *(empty)* | Comma-separated BCP-47 hints, e.g. `hi-IN,en-IN`. **Empty = automatic detection** (recommended; it handles code-switching). Sarvam uses a single code such as `ml-IN`; several codes mean automatic detection |
 | `TRANSCRIPT_SCRIPT` | no | `as_is` | `mixed` writes Hindi words in Devanagari and English words in Latin letters ("कल meeting है"), whichever script the engine chose; words not in `app/postprocess/hinglish.tsv` are left as they are. `as_is` keeps the engine's text |
 | `TRANSCRIPT_NUMBERS` | no | `as_is` | `normalized` gives numbers the engine wrote as digits one format: `5:00 p.m.` → `5 pm`, `7:30 A.M.` → `7:30 am`, `5:00 बजे` → `5 बजे`, `2,50,000` → `250000` |
 | `STT_DAILY_SESSION_LIMIT` | no | *(empty)* | App-wide live sessions per day, reset at midnight Pacific like the Gemini quota. Set to ~80% of the model's requests-per-day limit ([AI Studio rate limits](https://aistudio.google.com/rate-limit)). Empty = no app-level cap |
@@ -411,6 +415,7 @@ python -m evaluation score --breakdown                         # also show why w
 python -m evaluation show hinglish-01 --clean mixed,numbers
 ```
 
+- **Comparing engines:** set `STT_PROVIDER` (and its key) in `backend/.env`, then `run`; each engine's transcripts are cached under its own label (e.g. `sarvam-saaras-v4-transcribe`), and `score` puts every cached label side by side.
 - **Your own audio:** `import` adds a folder of recordings to a separate workspace; pass the same `--data` to `run`, `score` and `show`. The folder holds either `transcripts.csv` / `transcripts.tsv` (header row: `file`, `reference`, optional `language`; `transcript`/`text` and `audio`/`path` also work) or a `.txt` transcript next to each recording (language from `--lang`). Clip ids come from file names. Problems are listed per file and the rest are imported; running the same import again skips clips already imported.
 
   ```bash

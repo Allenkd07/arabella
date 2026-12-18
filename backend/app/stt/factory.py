@@ -18,7 +18,29 @@ def build_engine() -> SpeechToTextProvider:
             language_codes=settings.language_codes,
             mode=settings.stt_mode,
         )
+    if settings.stt_provider == "sarvam":
+        from app.stt.sarvam import SarvamProvider
+
+        return SarvamProvider(
+            api_key=settings.sarvam_api_key,
+            model=settings.sarvam_model,
+            mode=settings.sarvam_mode,
+            language_codes=settings.language_codes,
+        )
     raise ValueError(f"Unknown STT provider: {settings.stt_provider}")
+
+
+def engine_label() -> str:
+    """Names the engine and every setting that changes its output, e.g. sarvam-saaras-v4-transcribe. The
+    evaluation harness caches transcripts under this label, so a config change never reuses old results."""
+    settings = get_settings()
+    if settings.stt_provider == "sarvam":
+        label = f"sarvam-{settings.sarvam_model}-{settings.sarvam_mode.lower()}"
+    else:
+        label = f"{settings.stt_provider}-{settings.gemini_model}-{settings.stt_mode.lower()}"
+    if settings.language_codes:
+        label += "-" + "_".join(settings.language_codes)
+    return label.replace(":", "-")  # labels are directory names
 
 
 @lru_cache
