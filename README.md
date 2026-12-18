@@ -2,6 +2,8 @@
 
 **Arabella** stands for **A**SR **R**outing, **A**ssembly, **B**enchmarking, **E**valuation, **L**anguage **L**abelling & **A**nalysis. It transcribes what you say **live, as you speak**, in your language or a mix of languages, saves each transcript, and gives you a searchable history you can edit, play back and delete.
 
+It is also a **free, open tool for teams building Indian voice apps: run several speech-to-text engines on your own recordings and see which one works best, and why each one fails** ([details](#compare-speech-to-text-engines-on-your-own-audio)).
+
 - **Live demo:** *link added after deployment* (Render free tier: the first request after idle can take ~30 s)
 - **Stack:** FastAPI · PostgreSQL · SQLAlchemy 2 + Alembic · React 19 + Vite + TypeScript · Gemini Live API (`gemini-3.5-transcribe-live`) · Docker · Render
 
@@ -9,19 +11,63 @@
 
 ## Contents
 
-1. [Features](#features)
-2. [How it works](#how-it-works)
-3. [Tech stack](#tech-stack)
-4. [Project structure](#project-structure)
-5. [Getting started](#getting-started)
-6. [Configuration](#configuration)
-7. [API reference](#api-reference)
-8. [Data model](#data-model)
-9. [Privacy, security and abuse protection](#privacy-security-and-abuse-protection)
-10. [Testing](#testing)
-11. [Deployment](#deployment)
-12. [Design decisions](#design-decisions)
-13. [Known limitations](#known-limitations)
+1. [Compare speech-to-text engines on your own audio](#compare-speech-to-text-engines-on-your-own-audio)
+2. [Features](#features)
+3. [How it works](#how-it-works)
+4. [Tech stack](#tech-stack)
+5. [Project structure](#project-structure)
+6. [Getting started](#getting-started)
+7. [Configuration](#configuration)
+8. [API reference](#api-reference)
+9. [Data model](#data-model)
+10. [Privacy, security and abuse protection](#privacy-security-and-abuse-protection)
+11. [Testing](#testing)
+12. [Deployment](#deployment)
+13. [Design decisions](#design-decisions)
+14. [Known limitations](#known-limitations)
+
+---
+
+## Compare speech-to-text engines on your own audio
+
+Public benchmarks for Indian languages test clean, single-language speech, and you can't run them on your own recordings. Arabella's evaluation harness answers the question a team actually has: **on *our* audio, which engine should we use, and what goes wrong?**
+
+1. **Bring your audio:** a folder of recordings plus their correct transcripts (`transcripts.csv`, or a `.txt` next to each recording).
+2. **Run each engine on it:** Gemini Live, Sarvam (REST) and Whisper (runs locally, free). Transcripts are cached, so each clip is paid for once.
+3. **Score them side by side:** word and character error rate per language, speed, wait after speech and ₹ per minute, plus a **breakdown of every error**.
+
+```bash
+cd backend
+python -m evaluation import ~/calls --data ~/calls-eval --lang hi-en     # your recordings + transcripts
+STT_PROVIDER=whisper python -m evaluation run --data ~/calls-eval --fast  # repeat with gemini, sarvam
+python -m evaluation score --data ~/calls-eval --breakdown
+```
+
+**Fair to code-mixed speech.** "कल meeting है" and "kal meeting hai" are the same sentence. Errors that are only a different script or number format are counted separately, not mixed up with words the engine actually got wrong.
+
+**Why each error happened.** Every word error goes into one bucket: *number* format, *script* (same word, other script), *spacing*, *other script* (a script the reference never uses, usually a wrong language guess) or *wrong* (a different, missing or extra word). Wrong words are split into English and Indian-language words.
+
+### Example: 20 clips of Hindi, Malayalam, English and Hindi-English
+
+Short read-aloud clips; word error rate (lower is better).
+
+| language | Gemini Live | Whisper large-v3 | Whisper large-v3-turbo | turbo, told the language |
+|---|---|---|---|---|
+| English | 0.0% | 2.2% | 2.2% | 2.2% |
+| Hindi | 4.8% | 16.7% | 47.6% | 28.6% |
+| Hindi-English | 41.4% → **0.0%** after clean-up | 29.3% | 69.0% | 69.0% |
+| Malayalam | 7.7% | 115.4% | 111.5% | 361.5% |
+| **overall** | 16.4% → **1.2%** after clean-up | 32.2% | 52.6% | 86.0% |
+| **processing (Apple M-series CPU, int8)** | not measured yet | 174 s per audio min | 122 s per audio min | similar |
+| **₹ per minute** | see Google's pricing | 0 (local) | 0 (local) | 0 (local) |
+
+What the breakdown showed:
+- **Gemini made no real recognition errors.** All 28 of its errors were format: 23 *script* (Hindi-English written all in Devanagari or all in Latin letters), 3 *number* (`5:00 p.m.` vs `5 pm`), 2 *spacing* in Malayalam. Arabella's deterministic clean-up (`TRANSCRIPT_SCRIPT=mixed`, `TRANSCRIPT_NUMBERS=normalized`) removes all but the Malayalam spacing, so the error rate drops from 16.4% to 1.2% with no extra model calls.
+- **Whisper turbo heard Malayalam but wrote it in the wrong alphabet.** All 29 of its Malayalam errors were *other script*: Cyrillic (`ഞാൻ നാളെ` → `нян нали`) and Tamil, because it guessed the wrong language. Telling it the language made it worse: forced to write Malayalam, turbo produced invented Chinese characters. Almost half its Hindi errors (9 of 20) were Urdu script, which the language hint fixes (47.6% → 28.6%).
+- **The full large-v3 model is far better than turbo on Hindi and Hindi-English** (overall 32.2% vs 52.6%; 70% → 30% of English words in Hindi-English wrong; it no longer translated a clip into English), at about 1.4× turbo's processing time. Turbo garbled English words inside Hindi ("at 5 pm" → `अट फाइफ पे म`).
+- **Neither Whisper model wrote Malayalam script.** On every clip where large-v3 *correctly detected* Malayalam it wrote the words in Gurmukhi (Punjabi's alphabet: `ഞാൻ നാളെ ഓഫീസിൽ` → `ਨਾਲ ਓਫੇਸਿਲ`); this was with int8 on CPU and may differ at higher precision. With the language forced it did the same, and on one clip ran for over a minute without finishing (Arabella refuses to cache a transcript that never finished).
+
+The routing lesson: hints and engines must be chosen per language. Give Whisper the hint for Hindi, don't send Malayalam to Whisper at all, prefer large-v3 over turbo where speed allows, and keep a code-mix-capable engine for Hindi-English. Full command reference: [Evaluation harness](#evaluation-harness).
 
 ---
 
