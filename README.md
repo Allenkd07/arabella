@@ -92,11 +92,12 @@ Two public datasets, imported with `import`. Their references follow their own c
 
 | | Gemini Live | Sarvam saaras:v4 | Whisper large-v3 |
 |---|---|---|---|
-| WER (after `mixed,numbers`) | 40.0% | 42.5% | 38.1% (10 clips) |
-| *script* errors | 67 | 93 | 34 |
-| words really wrong | 76 of 402 (19%) | 72 of 402 (18%) | 53 of 367 (14%), plus 43 in Urdu script |
+| WER, engine's text | 41.5% | 43.3% | 37.9% (10 clips) |
+| WER after `mixed,numbers` | 32.1% | **30.1%** | 36.2% |
+| *script* errors left after clean-up | 39 | 46 | 28 |
+| words really wrong | 72 of 402 (18%) | 69 of 402 (17%) | 53 of 367 (14%), plus 43 in Urdu script |
 
-- **The three engines are close on code-mixed tutorials.** Whisper's lower WER comes mostly from writing English words in Latin letters like the references; Gemini and Sarvam often write them in Devanagari (`text editor` → `टेक्स्ट एडिटर`). The breakdown recognises those by sound as *script* errors, but clean-up only converts words in its word list, so most remain.
+- **The three engines make about as many real errors on code-mixed tutorials; clean-up decides the ranking.** Whisper writes English words in Latin letters like the references, so it leads on the raw text. Gemini and Sarvam often write them in Devanagari (`text editor` → `टेक्स्ट एडिटर`), which the breakdown recognises by sound as *script* errors, but clean-up only converts words in its word list. Adding the 60 everyday words found this way (`button`, `click`, `page`, `to`, …) roughly halved the script errors left after clean-up and put Sarvam ahead; the rest are mostly names and jargon from these tutorials (`benzene`, `Thunderbird`). The list was grown from these clips, so their clean-up numbers flatter it; the other sets barely change.
 - **MUCS references are noisy**: segment timings are sometimes off, and some references miss a sentence the speaker said. Good enough to compare engines, not for absolute numbers.
 
 ---
