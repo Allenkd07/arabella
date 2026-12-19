@@ -229,7 +229,7 @@ def cmd_show(args: argparse.Namespace) -> None:
             why, errors = explain(clip.reference, shown.delivered)
             if why.edits:
                 print(
-                    f"    edits: {why.number} number, {why.script} script, {why.spacing} spacing, "
+                    f"    edits: {why.number} number, {why.script} script, {why.spelling} spelling, {why.spacing} spacing, "
                     f"{why.other_script} other script, {why.wrong} wrong"
                 )
             for error in errors:

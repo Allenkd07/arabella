@@ -5,6 +5,8 @@ Every word edit that WER counts goes into exactly one bucket, so the buckets alw
   number   a number written in another format (5:00 p.m. / 5 pm, 2,500 / 2500)
   script   a word written in the other script (ऑर्डर / order, kal / कल), as listed in the clean-up word list,
            or a Latin word and an unlisted Devanagari word that sound the same (click / क्लिक; see sounds.py)
+  spelling two Devanagari spellings of one word that differ only in vowel length or nasal spelling
+           (करुंगी / करूंगी, हिन्दी / हिंदी); words in the word list are exempt (की / कि are different words)
   spacing  the same letters split into words differently (മീൻകറിയും / മീൻ കറിയും), including Malayalam words
            joined by sandhi, where joining changes the letters at the join (കുട എടുക്കാൻ / കുടയെടുക്കാൻ,
            എനിക്ക് ഒരു / എനിക്കൊരു)
@@ -30,7 +32,7 @@ from dataclasses import dataclass, fields
 from app.postprocess.numbers import normalize_numbers
 from app.postprocess.script import Lexicon, default_lexicon, devanagari_key
 from evaluation.metrics import align, edit_distance, normalize
-from evaluation.sounds import sounds_same
+from evaluation.sounds import sounds_same, spelling_key
 
 _LATIN_WORD = re.compile(r"[a-z]+")
 WORD_LANGUAGES = ("en", "indic", "number")
@@ -41,9 +43,10 @@ class Breakdown:
     """Counts summed across clips, like ErrorCounts."""
 
     words: int = 0  # reference words, as WER counts them
-    edits: int = 0  # word edits, as WER counts them; = number + script + spacing + other_script + wrong
+    edits: int = 0  # word edits, as WER counts them; = number + script + spelling + spacing + other_script + wrong
     number: int = 0
     script: int = 0
+    spelling: int = 0
     spacing: int = 0
     other_script: int = 0
     wrong: int = 0
@@ -106,7 +109,10 @@ def explain(reference: str, hypothesis: str, lexicon: Lexicon | None = None) -> 
         )
         for i, j in align(ref_keys, hyp_keys)
     ]
-    errors = _errors(pairs, _listed_devanagari(lexicon))
+    listed = _listed_devanagari(lexicon)
+    kinds = [_match(pair, listed) for pair in pairs]
+    errors = _errors(pairs, [kind is not None for kind in kinds])
+    spelling = kinds.count("spelling")
     after_script = sum(len(e.pairs) for e in errors)
     spacing = sum(len(e.pairs) for e in errors if e.kind == "spacing")
     reference_scripts = {writing_system(w) for w in ref} - {None}
@@ -129,7 +135,8 @@ def explain(reference: str, hypothesis: str, lexicon: Lexicon | None = None) -> 
         words=len(raw_ref),
         edits=edits,
         number=edits - after_numbers,
-        script=after_numbers - after_script,
+        script=after_numbers - after_script - spelling,
+        spelling=spelling,
         spacing=spacing,
         other_script=other_script,
         wrong=after_script - spacing - other_script,
@@ -194,22 +201,26 @@ def _listed_devanagari(lexicon: Lexicon) -> set[str]:
     return {devanagari_key(w) for w in lexicon.roman_to_hindi.values()} | set(lexicon.devanagari_to_english)
 
 
-def _same_word(pair: _Pair, listed: set[str]) -> bool:
+def _match(pair: _Pair, listed: set[str]) -> str | None:
+    """How a reference and hypothesis word are the same word: "same" (equal keys: identical, a number format or
+    listed script variant), "spelling", "script" (by sound), or None when they are different words."""
     if pair.ref_key == pair.hyp_key:
-        return True
+        return "same"
     words = (pair.ref_word, pair.hyp_word)
-    if any(w and _is_devanagari(w) and devanagari_key(w) in listed for w in words):
-        return False
-    return sounds_same(*words)
+    if not all(words) or any(_is_devanagari(w) and devanagari_key(w) in listed for w in words):
+        return None
+    if all(_is_devanagari(w) for w in words) and spelling_key(words[0]) == spelling_key(words[1]):
+        return "spelling"
+    return "script" if sounds_same(*words) else None
 
 
-def _errors(pairs: list[_Pair], listed: set[str]) -> list[_Error]:
+def _errors(pairs: list[_Pair], matched: list[bool]) -> list[_Error]:
     """Groups the non-matching pairs: within each run between matches, the shortest stretches whose reference
     and hypothesis letters are the same are spacing errors; every other pair is a wrong-word error."""
     errors: list[_Error] = []
     run: list[_Pair] = []
-    for pair in pairs:
-        if _same_word(pair, listed):
+    for pair, is_match in zip(pairs, matched):
+        if is_match:
             errors.extend(_split_run(run))
             run = []
         else:

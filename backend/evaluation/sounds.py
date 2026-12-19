@@ -8,7 +8,12 @@ scoring, since it cannot recover the English spelling from Devanagari.
 
 The skeleton drops vowels, h, y and w (which are vowels or glides in one script and letters in the other),
 merges letters that the two scripts spell differently (c/k, ch/च, g/j/z/ज, v/w, ph/f, th/t) and collapses
-repeats. Words with a skeleton shorter than two consonants never match: too many short words share one.
+repeats. A word with no consonant at all never matches by skeleton; single letters are matched by their names
+instead (x / एक्स, y / वाई). The scorer only asks about Devanagari words that are not in the word list, so short
+Hindi words such as पे or और are never taken for English ones.
+
+spelling_key() is for the other direction: two Devanagari spellings of one word that differ only in vowel length
+or in how a nasal is written (करुंगी / करूंगी, हिन्दी / हिंदी), which Hindi writers use interchangeably.
 """
 
 import re
@@ -49,6 +54,15 @@ _ENGLISH_RULES = [
 _DROP = re.compile(r"[aeiouyh]")
 _REPEATS = re.compile(r"(.)\1+")
 _LATIN = re.compile(r"[a-z]+")
+_LETTER_NAMES = {
+    "a": ("ए", "अ"), "b": ("बी",), "c": ("सी",), "d": ("डी",), "e": ("ई",), "f": ("एफ",), "g": ("जी",),
+    "h": ("एच",), "i": ("आई",), "j": ("जे",), "k": ("के",), "l": ("एल",), "m": ("एम",), "n": ("एन",), "o": ("ओ",),
+    "p": ("पी",), "q": ("क्यू",), "r": ("आर",), "s": ("एस",), "t": ("टी",), "u": ("यू",), "v": ("वी",),
+    "w": ("डब्ल्यू", "डबल्यू"), "x": ("एक्स",), "y": ("वाई",), "z": ("जेड", "ज़ेड"),
+}
+# Long vowels written short, and a nasal consonant with virama before another consonant written as anusvara.
+_LONG_VOWELS = str.maketrans({"ी": "ि", "ू": "ु", "ई": "इ", "ऊ": "उ"})
+_NASAL_CLUSTER = re.compile("[ङञणनम]्(?=[क-ह])")
 
 
 def _devanagari_skeleton(word: str) -> str:
@@ -73,5 +87,16 @@ def sounds_same(word_a: str | None, word_b: str | None) -> bool:
         word_a, word_b = word_b, word_a
     if not _LATIN.fullmatch(word_a.lower()) or not all("\u0900" <= ch <= "\u097f" for ch in word_b):
         return False
+    if len(word_a) == 1:
+        nfc = unicodedata.normalize("NFC", word_b)
+        return any(unicodedata.normalize("NFC", name) == nfc for name in _LETTER_NAMES.get(word_a.lower(), ()))
     latin = _latin_skeleton(word_a)
-    return len(latin) >= 2 and latin == _devanagari_skeleton(word_b)
+    return len(latin) >= 1 and latin == _devanagari_skeleton(word_b)
+
+
+def spelling_key(word: str) -> str:
+    """One spelling for Devanagari words that differ only in vowel length or nasal spelling; others unchanged."""
+    if not any("\u0900" <= ch <= "\u097f" for ch in word):
+        return word
+    word = unicodedata.normalize("NFC", word).translate(_LONG_VOWELS)
+    return _NASAL_CLUSTER.sub("ं", word)
