@@ -169,6 +169,48 @@ def test_run_does_not_cache_a_session_that_ended_early(tmp_path):
     assert not runner.result_path("fake", "a", results_dir).exists()
 
 
+class _FailOnClips(SpeechToTextProvider):
+    """Ends the session early (a failure) for the clips whose turn numbers are in fail, else works."""
+
+    def __init__(self, fail: set[int]) -> None:
+        self.fail, self.sessions = fail, 0
+
+    @asynccontextmanager
+    async def open_session(self) -> AsyncIterator[SpeechToTextSession]:
+        self.sessions += 1
+        yield EarlyEndSession() if self.sessions in self.fail else ScriptedSession()
+
+
+def _three_clips(tmp_path):
+    data_dir = tmp_path / "data"
+    for name in "abc":
+        _write_wav(data_dir / "clips" / f"{name}.wav", frames=32_000)
+    return data_dir, [Clip(id=n, audio=f"clips/{n}.wav", language="en", reference="x") for n in "abc"]
+
+
+def test_a_failed_clip_is_skipped_and_named_and_the_rest_are_cached(tmp_path):
+    data_dir, clips = _three_clips(tmp_path)
+    results_dir = tmp_path / "results"
+    seen = []
+    with pytest.raises(SpeechToTextError, match=r"1 clip\(s\) failed \(b\)"):
+        asyncio.run(runner.run(
+            _FailOnClips({2}), clips, label="fake", data_dir=data_dir, results_dir=results_dir, realtime=False,
+            on_progress=lambda clip_id, status: seen.append((clip_id, status.split(":")[0])),
+        ))
+    assert seen == [("a", "transcribed"), ("b", "failed"), ("c", "transcribed")]
+    assert [runner.result_path("fake", n, results_dir).exists() for n in "abc"] == [True, False, True]
+
+
+def test_failures_in_a_row_stop_the_run(tmp_path):
+    data_dir, clips = _three_clips(tmp_path)
+    provider = _FailOnClips({1, 2})
+    with pytest.raises(SpeechToTextError, match="2 clips in a row failed"):
+        asyncio.run(runner.run(
+            provider, clips, label="fake", data_dir=data_dir, results_dir=tmp_path / "results", realtime=False
+        ))
+    assert provider.sessions == 2  # clip c was never tried
+
+
 def test_run_label_cannot_escape_the_results_directory(tmp_path):
     with pytest.raises(ValueError, match="Run label"):
         runner.result_path("../outside", "a", tmp_path)

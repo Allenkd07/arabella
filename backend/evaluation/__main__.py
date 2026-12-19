@@ -153,15 +153,16 @@ def cmd_run(args: argparse.Namespace) -> None:
     groups: dict[tuple[str, ...] | None, list] = {}
     for clip in clips:
         groups.setdefault(tuple(clip_language_codes(clip.language)) if args.clip_language else None, []).append(clip)
-    try:
-        for codes, group in groups.items():
-            if codes is not None:
-                print(f"Language hint {', '.join(codes) or 'none (automatic detection)'}:")
-            try:
-                # Raw output is cached; clean-up is scored offline with --clean.
-                provider = build_engine(None if codes is None else list(codes))
-            except RuntimeError as exc:  # e.g. GEMINI_API_KEY is not set
-                sys.exit(f"Can't start the provider: {exc}. Set it in backend/.env.")
+    problems = []
+    for codes, group in groups.items():
+        if codes is not None:
+            print(f"Language hint {', '.join(codes) or 'none (automatic detection)'}:")
+        try:
+            # Raw output is cached; clean-up is scored offline with --clean.
+            provider = build_engine(None if codes is None else list(codes))
+        except RuntimeError as exc:  # e.g. GEMINI_API_KEY is not set
+            sys.exit(f"Can't start the provider: {exc}. Set it in backend/.env.")
+        try:
             asyncio.run(
                 run(
                     provider,
@@ -174,10 +175,12 @@ def cmd_run(args: argparse.Namespace) -> None:
                     on_progress=lambda clip_id, status: print(f"  {clip_id}: {status}", flush=True),
                 )
             )
-            del provider  # a local model is freed before the next group loads its own
-    except SpeechToTextError as exc:
-        # Clips finished before the failure are cached, so re-running continues from here.
-        sys.exit(f"Stopped: {exc} (see the log for details). Finished clips are saved; run again to continue.")
+        except SpeechToTextError as exc:
+            problems.append(str(exc))
+        del provider  # a local model is freed before the next group loads its own
+    if problems:
+        # Finished clips are cached, so a re-run only retries the failed ones (--clip skips one that always fails).
+        sys.exit(f"Stopped: {'; '.join(problems)} (see the log for details). Finished clips are saved; run again to retry.")
     print(f"\nScore it with: python -m evaluation score {label}{workspace.data_flag}")
 
 

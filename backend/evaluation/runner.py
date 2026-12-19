@@ -26,6 +26,9 @@ FLUSH_TIMEOUT_SEC = 10.0
 # An engine that ends the session itself (Sarvam, Whisper) may still be working through the clip's parts when
 # it ends, e.g. local Whisper in --fast mode. Offline nobody is waiting, so it gets the clip's length plus this.
 FINISH_GRACE_SEC = 60.0
+# A clip that fails (e.g. a local model stuck on one recording) is skipped and the run goes on; this many
+# failures in a row stop it, since then the engine itself is likely down (no key, no quota, no network).
+MAX_FAILURES_IN_A_ROW = 2
 
 
 @dataclass(frozen=True)
@@ -150,8 +153,13 @@ async def run(
     force: bool = False,
     on_progress: Callable[[str, str], None] = lambda clip_id, status: None,
 ) -> list[Transcript]:
-    """Transcribes clips one at a time (one live session each), skipping cached clips whose audio is unchanged."""
+    """Transcribes clips one at a time (one live session each), skipping cached clips whose audio is unchanged.
+    A clip that fails is reported (status "failed: ...") and skipped; at the end SpeechToTextError names the
+    failed clips, so finished ones stay cached and a re-run retries only those."""
     transcripts = []
+    failed: list[str] = []
+    in_a_row = 0
+    last_error: SpeechToTextError | None = None
     for clip in clips:
         pcm = read_pcm(data_dir / clip.audio)
         digest = audio_hash(pcm)
@@ -162,7 +170,17 @@ async def run(
             continue
 
         started = time.monotonic()
-        segments, interim, finish = await transcribe(provider, pcm, realtime=realtime)
+        try:
+            segments, interim, finish = await transcribe(provider, pcm, realtime=realtime)
+        except SpeechToTextError as exc:
+            failed.append(clip.id)
+            last_error = exc
+            in_a_row += 1
+            on_progress(clip.id, f"failed: {exc}")
+            if in_a_row >= MAX_FAILURES_IN_A_ROW:
+                raise SpeechToTextError(f"{in_a_row} clips in a row failed, last: {exc}") from exc
+            continue
+        in_a_row = 0
         transcript = Transcript(
             clip_id=clip.id,
             audio_sha256=digest,
@@ -179,4 +197,6 @@ async def run(
         path.write_text(json.dumps(asdict(transcript), ensure_ascii=False, indent=2), encoding="utf-8")
         on_progress(clip.id, "transcribed")
         transcripts.append(transcript)
+    if failed:
+        raise SpeechToTextError(f"{len(failed)} clip(s) failed ({', '.join(failed)}), last: {last_error}")
     return transcripts
