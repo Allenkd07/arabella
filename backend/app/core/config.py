@@ -24,8 +24,9 @@ class Settings(BaseSettings):
     stt_mode: str = "VERBATIM"
     sarvam_api_key: str = ""
     sarvam_model: str = "saaras:v4"
-    # transcribe (default), verbatim, codemix (English words in Latin letters), translit or translate.
-    sarvam_mode: str = "transcribe"
+    # auto (default: codemix for Hindi and English, transcribe for other languages), transcribe, verbatim,
+    # codemix (English words in Latin letters), translit or translate.
+    sarvam_mode: str = "auto"
     # Any faster-whisper model name (tiny … large-v3, large-v3-turbo) or a local model folder.
     whisper_model: str = "large-v3-turbo"
     whisper_device: str = "auto"  # auto, cpu or cuda

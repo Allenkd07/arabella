@@ -43,7 +43,7 @@ def build_engine(language_codes: list[str] | None = None) -> SpeechToTextProvide
 
 
 def engine_label(*, per_clip_language: bool = False) -> str:
-    """Names the engine and every setting that changes its output, e.g. sarvam-saaras-v4-transcribe. The
+    """Names the engine and every setting that changes its output, e.g. sarvam-saaras-v4-auto. The
     evaluation harness caches transcripts under this label, so a config change never reuses old results.
     per_clip_language: each clip's language tag replaces STT_LANGUAGES, marked "-cliplang"."""
     settings = get_settings()

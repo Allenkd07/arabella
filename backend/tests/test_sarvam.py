@@ -63,6 +63,90 @@ def test_one_language_hint_is_passed_and_several_mean_automatic_detection():
     assert [r["form"]["language_code"] for r in fake.requests] == ["ml-IN", "unknown"]
 
 
+def auto_provider(fake: FakeSarvam, *, language_codes=()) -> SarvamProvider:
+    return SarvamProvider(
+        api_key="k", model="saaras:v4", mode="auto", language_codes=list(language_codes),
+        transport=httpx.MockTransport(fake),
+    )
+
+
+def _replies_in(*languages: str):
+    return lambda n, pcm: httpx.Response(
+        200, json={"transcript": f"part {n}", "language_code": languages[min(n, len(languages)) - 1]}
+    )
+
+
+def test_mode_for_a_language():
+    assert [sarvam.mode_for(c) for c in ("hi-IN", "en-IN", "unknown", "ml-IN", "ta-IN", "hi", "ML-in")] == [
+        "codemix", "codemix", "codemix", "transcribe", "transcribe", "codemix", "transcribe",
+    ]
+
+
+def test_the_mode_setting_is_not_case_sensitive():
+    fake = FakeSarvam()
+    p = SarvamProvider(api_key="k", model="m", mode="Auto", language_codes=["ml-IN"], transport=httpx.MockTransport(fake))
+    asyncio.run(transcribe(p, _tone(1)))
+    assert fake.requests[0]["form"]["mode"] == "transcribe"
+
+
+def test_auto_mode_follows_a_language_hint():
+    fake = FakeSarvam(_replies_in("hi-IN"))  # the hint decides, not the detected language
+    asyncio.run(transcribe(auto_provider(fake, language_codes=["ml-IN"]), _tone(30)))
+    asyncio.run(transcribe(auto_provider(fake, language_codes=["hi-IN"]), _tone(1)))
+    assert [r["form"]["mode"] for r in fake.requests] == ["transcribe", "transcribe", "codemix"]
+
+
+def test_auto_mode_detects_with_codemix_then_follows_the_detected_language():
+    fake = FakeSarvam(_replies_in("ml-IN", "ml-IN", "hi-IN"))
+    pcm = _tone(95)  # four parts, sent at once: later parts wait for the first part's language
+    events = asyncio.run(transcribe(auto_provider(fake), pcm, chunk=len(pcm)))
+    modes = [r["form"]["mode"] for r in fake.requests]
+    assert modes[:2] == ["codemix", "transcribe"] and len(modes) == 4
+    assert all(r["form"]["language_code"] == "unknown" for r in fake.requests)
+    assert [e.text for e in events] == ["part 1", "part 2", "part 3", "part 4"]
+
+
+def test_auto_mode_switches_back_when_the_language_changes():
+    fake = FakeSarvam(_replies_in("ml-IN", "hi-IN", "hi-IN"))
+
+    async def live() -> list[str]:
+        async with auto_provider(fake).open_session() as session:
+            for _ in range(3):  # parts sent one after another, each back before the next, like live audio
+                await session.send_audio(_tone(sarvam.MAX_PART_SEC))
+                await asyncio.sleep(0.05)
+            await session.end_audio()
+            return [e.text async for e in session.events()]
+
+    assert asyncio.run(live())[:3] == ["part 1", "part 2", "part 3"]  # a short leftover tail may follow
+    assert [r["form"]["mode"] for r in fake.requests][:3] == ["codemix", "transcribe", "codemix"]
+
+
+def test_auto_mode_keeps_the_language_when_a_part_has_no_speech():
+    replies = [("x", "ml-IN"), ("", None), ("y", "hi-IN")]
+    fake = FakeSarvam(lambda n, pcm: httpx.Response(
+        200, json=dict(zip(("transcript", "language_code"), replies[min(n, len(replies)) - 1]))
+    ))
+
+    async def live() -> None:
+        async with auto_provider(fake).open_session() as session:
+            for _ in range(3):
+                await session.send_audio(_tone(sarvam.MAX_PART_SEC))
+                await asyncio.sleep(0.05)
+            await session.end_audio()
+            [e async for e in session.events()]
+
+    asyncio.run(live())
+    assert [r["form"]["mode"] for r in fake.requests][:3] == ["codemix", "transcribe", "transcribe"]
+
+
+def test_a_failed_first_part_does_not_leave_later_parts_waiting():
+    fake = FakeSarvam(lambda n, pcm: httpx.Response(500 if n == 1 else 200, json={"transcript": "ok", "language_code": "hi-IN"}))
+    pcm = _tone(40)
+    with pytest.raises(SpeechToTextError):
+        asyncio.run(asyncio.wait_for(transcribe(auto_provider(fake), pcm, chunk=len(pcm)), 5))
+    assert len(fake.requests) == 2
+
+
 def test_long_audio_is_cut_at_a_quiet_moment_and_sent_in_order():
     fake = FakeSarvam()
     # 23 s of speech, 1 s of silence, then 30 s of speech: the first cut must fall in the silence.

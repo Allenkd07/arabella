@@ -3,9 +3,16 @@
 The REST API transcribes a whole recording of up to about 30 seconds per request, so the session is a
 BufferedSession sending parts of up to MAX_PART_SEC. Sarvam's streaming WebSocket API can replace this later.
 
+Mode "auto" picks Sarvam's mode per language: codemix for Hindi and English, which writes English words in Latin
+letters ("कल meeting है"), and transcribe for every other language, which keeps loanwords in that language's
+script (codemix would write "office-ൽ" in Malayalam). With one language hint the mode follows the hint. With
+automatic detection the first part is sent in codemix and later parts follow the language Sarvam detected in the
+latest part back, so a short session in another language may keep English words in Latin letters.
+
 Docs: https://docs.sarvam.ai/api-reference-docs/speech-to-text/transcribe
 """
 
+import asyncio
 import io
 import logging
 import wave
@@ -33,6 +40,14 @@ REQUEST_TIMEOUT_SEC = 30.0
 # 402 = out of credits, 429 = rate limit: both mean "over the limit" to a user. Bad keys (403) and server
 # errors get the generic message: they are for the operator, not the user.
 _QUOTA_STATUSES = {402, 429}
+AUTO_MODE = "auto"
+CODEMIX_LANGUAGES = frozenset({"hi", "en"})
+
+
+def mode_for(language_code: str) -> str:
+    """Sarvam mode for a language code (hi-IN, ml, …); "unknown" (not detected yet) gets codemix."""
+    language = language_code.lower().split("-")[0]
+    return "codemix" if language == "unknown" or language in CODEMIX_LANGUAGES else "transcribe"
 
 
 def to_wav(pcm: bytes) -> bytes:
@@ -59,14 +74,32 @@ class SarvamSession(BufferedSession):
         super().__init__(max_part_sec=MAX_PART_SEC, min_part_sec=MIN_PART_SEC)
         self._client = client
         self._headers = {"api-subscription-key": api_key}
-        self._form = {"model": model, "mode": mode, "language_code": language_code}
+        self._form = {"model": model, "language_code": language_code}
+        self._mode = mode.lower()
+        self._detects = self._mode == AUTO_MODE and language_code == "unknown"
+        self._language = language_code  # the hint, or the language detected in the latest part back
+        self._parts_started = 0
+        self._first_part_back = asyncio.Event()
 
     async def transcribe_part(self, pcm: bytes) -> TranscriptEvent | None:
+        first = self._parts_started == 0
+        self._parts_started += 1
+        try:
+            if self._detects and not first:
+                # Live audio reaches a second part long after the first is back; audio sent all at once waits.
+                await self._first_part_back.wait()
+            return await self._transcribe(pcm)
+        finally:
+            if first:
+                self._first_part_back.set()
+
+    async def _transcribe(self, pcm: bytes) -> TranscriptEvent | None:
+        mode = mode_for(self._language) if self._mode == AUTO_MODE else self._mode
         try:
             response = await self._client.post(
                 API_URL,
                 headers=self._headers,
-                data=self._form,
+                data={**self._form, "mode": mode},
                 files={"file": ("audio.wav", to_wav(pcm), "audio/wav")},
             )
             response.raise_for_status()
@@ -76,7 +109,10 @@ class SarvamSession(BufferedSession):
         except (httpx.HTTPError, ValueError) as exc:  # ValueError: a body that is not a JSON object
             raise to_user_error(exc) from exc
         text = (body.get("transcript") or "").strip()
-        return TranscriptEvent(type="final", text=text, language=body.get("language_code")) if text else None
+        language = body.get("language_code")
+        if self._detects and text and isinstance(language, str) and language:
+            self._language = language
+        return TranscriptEvent(type="final", text=text, language=language) if text else None
 
 
 class SarvamProvider(SpeechToTextProvider):

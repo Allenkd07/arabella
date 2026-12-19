@@ -23,8 +23,8 @@ def test_clip_language_codes():
 
 
 def test_cliplang_label_replaces_the_configured_languages(sarvam_settings):
-    assert engine_label() == "sarvam-saaras-v4-transcribe-hi-IN"
-    assert engine_label(per_clip_language=True) == "sarvam-saaras-v4-transcribe-cliplang"
+    assert engine_label() == "sarvam-saaras-v4-auto-hi-IN"
+    assert engine_label(per_clip_language=True) == "sarvam-saaras-v4-auto-cliplang"
 
 
 def test_build_engine_language_override(sarvam_settings):
