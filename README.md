@@ -98,6 +98,7 @@ Two public datasets, imported with `import`. Their references follow their own c
 | words really wrong | 72 of 402 (18%) | 69 of 402 (17%) | 53 of 367 (14%), plus 43 in Urdu script |
 
 - **The three engines make about as many real errors on code-mixed tutorials; clean-up decides the ranking.** Whisper writes English words in Latin letters like the references, so it leads on the raw text. Gemini and Sarvam often write them in Devanagari (`text editor` → `टेक्स्ट एडिटर`), which the breakdown recognises by sound as *script* errors, but clean-up only converts words in its word list. Adding the 60 everyday words found this way (`button`, `click`, `page`, `to`, …) roughly halved the script errors left after clean-up and put Sarvam ahead; the rest are mostly names and jargon from these tutorials (`benzene`, `Thunderbird`). The list was grown from these clips, so their clean-up numbers flatter it; the other sets barely change.
+- **Sarvam's `codemix` mode beats any clean-up here.** It writes English words in Latin letters itself ("मैं text editor से … copy करूंगी"): 27.4% WER with no clean-up, against 30.1% for `transcribe` with clean-up, and fewer words really wrong (65 against 69), at the same price and speed. On the 20 clips above it scored 0.0% on Hindi-English, but in Malayalam it writes English loanwords and even place names in Latin letters (`ഈ bus Ernakulam-ലേക്ക് പോകുമോ`), so pick the mode per language.
 - **MUCS references are noisy**: segment timings are sometimes off, and some references miss a sentence the speaker said. Good enough to compare engines, not for absolute numbers.
 
 ---
@@ -341,7 +342,7 @@ All environment-specific settings come from environment variables, or from `back
 | `STT_MODE` | no | `VERBATIM` | `VERBATIM` keeps every word; `SMART` removes fillers and formats |
 | `SARVAM_API_KEY` | for `sarvam` | — | From [dashboard.sarvam.ai](https://dashboard.sarvam.ai); server-side only. Billed per second of audio sent |
 | `SARVAM_MODEL` | no | `saaras:v4` | Sarvam speech-to-text model |
-| `SARVAM_MODE` | no | `transcribe` | `transcribe`, `verbatim`, `codemix` (English words in Latin letters), `translit` or `translate` |
+| `SARVAM_MODE` | no | `transcribe` | `transcribe`, `verbatim`, `codemix` (English words in Latin letters), `translit` or `translate`. Use `codemix` for Hindi-English speech: it writes "कल meeting है" by itself and scored best in the evaluation. Keep `transcribe` for Malayalam, where `codemix` also writes English words and place names in Latin letters (`bus Ernakulam-ലേക്ക്`) |
 | `WHISPER_MODEL` | no | `large-v3-turbo` | faster-whisper model name or local folder; downloads on first use (large-v3-turbo ≈ 1.6 GB) |
 | `WHISPER_DEVICE` / `WHISPER_COMPUTE_TYPE` | no | `auto` / `int8` | `int8` is fastest on CPU; use `cuda` / `float16` on an NVIDIA GPU |
 | `STT_LANGUAGES` | no | *(empty)* | Comma-separated BCP-47 hints, e.g. `hi-IN,en-IN`. **Empty = automatic detection** (recommended; it handles code-switching). Sarvam and Whisper use a single code such as `ml-IN`; several codes mean automatic detection |
