@@ -48,6 +48,7 @@ def test_spelling_key_folds_vowel_length_and_nasal_spelling_only():
     assert spelling_key("करुंगी") == spelling_key("करूंगी")
     assert spelling_key("हिन्दी") == spelling_key("हिंदी")
     assert spelling_key("का") != spelling_key("की")
+    assert spelling_key("കുറേ") == spelling_key("കുറെ")
     assert spelling_key("click") == "click"
 
 

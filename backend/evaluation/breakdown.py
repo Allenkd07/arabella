@@ -5,8 +5,9 @@ Every word edit that WER counts goes into exactly one bucket, so the buckets alw
   number   a number written in another format (5:00 p.m. / 5 pm, 2,500 / 2500)
   script   a word written in the other script (ऑर्डर / order, kal / कल), as listed in the clean-up word list,
            or a Latin word and an unlisted Devanagari word that sound the same (click / क्लिक; see sounds.py)
-  spelling two Devanagari spellings of one word that differ only in vowel length or nasal spelling
-           (करुंगी / करूंगी, हिन्दी / हिंदी); words in the word list are exempt (की / कि are different words)
+  spelling two spellings of one word in the same Indian script that differ only in vowel length or nasal
+           spelling (करुंगी / करूंगी, हिन्दी / हिंदी, കുറേ / കുറെ); words in the word list are exempt (की / कि
+           are different words)
   spacing  the same letters split into words differently (മീൻകറിയും / മീൻ കറിയും), including Malayalam words
            joined by sandhi, where joining changes the letters at the join (കുട എടുക്കാൻ / കുടയെടുക്കാൻ,
            എനിക്ക് ഒരു / എനിക്കൊരു)
@@ -209,7 +210,8 @@ def _match(pair: _Pair, listed: set[str]) -> str | None:
     words = (pair.ref_word, pair.hyp_word)
     if not all(words) or any(_is_devanagari(w) and devanagari_key(w) in listed for w in words):
         return None
-    if all(_is_devanagari(w) for w in words) and spelling_key(words[0]) == spelling_key(words[1]):
+    same_script = writing_system(words[0]) == writing_system(words[1]) != "LATIN"
+    if same_script and spelling_key(words[0]) == spelling_key(words[1]):
         return "spelling"
     return "script" if sounds_same(*words) else None
 

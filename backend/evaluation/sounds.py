@@ -12,8 +12,9 @@ repeats. A word with no consonant at all never matches by skeleton; single lette
 instead (x / एक्स, y / वाई). The scorer only asks about Devanagari words that are not in the word list, so short
 Hindi words such as पे or और are never taken for English ones.
 
-spelling_key() is for the other direction: two Devanagari spellings of one word that differ only in vowel length
-or in how a nasal is written (करुंगी / करूंगी, हिन्दी / हिंदी), which Hindi writers use interchangeably.
+spelling_key() is for the other direction: two spellings of one word in the same Indian script that differ only
+in vowel length (करुंगी / करूंगी, കുറേ / കുറെ) or, in Devanagari, in how a nasal is written (हिन्दी / हिंदी),
+which writers use interchangeably.
 """
 
 import re
@@ -61,7 +62,10 @@ _LETTER_NAMES = {
     "w": ("डब्ल्यू", "डबल्यू"), "x": ("एक्स",), "y": ("वाई",), "z": ("जेड", "ज़ेड"),
 }
 # Long vowels written short, and a nasal consonant with virama before another consonant written as anusvara.
-_LONG_VOWELS = str.maketrans({"ी": "ि", "ू": "ु", "ई": "इ", "ऊ": "उ"})
+_LONG_VOWELS = str.maketrans({
+    "ी": "ि", "ू": "ु", "ई": "इ", "ऊ": "उ",  # Devanagari
+    "ീ": "ി", "ൂ": "ു", "േ": "െ", "ോ": "ൊ", "ഈ": "ഇ", "ഊ": "ഉ", "ഏ": "എ", "ഓ": "ഒ",  # Malayalam
+})
 _NASAL_CLUSTER = re.compile("[ङञणनम]्(?=[क-ह])")
 
 
@@ -95,8 +99,9 @@ def sounds_same(word_a: str | None, word_b: str | None) -> bool:
 
 
 def spelling_key(word: str) -> str:
-    """One spelling for Devanagari words that differ only in vowel length or nasal spelling; others unchanged."""
-    if not any("\u0900" <= ch <= "\u097f" for ch in word):
+    """One spelling for Devanagari or Malayalam words that differ only in vowel length (or Devanagari nasal
+    spelling); other words unchanged."""
+    if not any("\u0900" <= ch <= "\u097f" or "\u0d00" <= ch <= "\u0d7f" for ch in word):
         return word
     word = unicodedata.normalize("NFC", word).translate(_LONG_VOWELS)
     return _NASAL_CLUSTER.sub("ं", word)
