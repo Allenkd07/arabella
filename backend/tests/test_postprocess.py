@@ -100,7 +100,11 @@ def test_pipeline_runs_steps_in_a_fixed_order():
         ("ten minutes and twenty-five percent", "10 minutes and 25 percent"),
         ("at nine o'clock", "at 9 o'clock"),
         ("five बजे", "5 बजे"),
-        ("five-six people, ten, eleven", "5-6 people, 10, 11"),  # separate numbers keep their separators
+        ("ten-twelve people, ten, eleven", "10-12 people, 10, 11"),  # separate numbers keep their separators
+        ("तीन हजार चार सौ बारह और छः लाख एकतालीस हजार तीन सौ इक्कीस", "3412 और 641321"),
+        ("साढ़े तीन बजे, सवा पांच बजे, पौने एक बजे, ढाई बजे", "3:30 बजे, 5:15 बजे, 12:45 बजे, 2:30 बजे"),
+        ("साढे चार बजे, सा\u0922\u093cे पांच बजे, डे\u095d बजे", "4:30 बजे, 5:30 बजे, 1:30 बजे"),  # nukta written 3 ways
+        ("पांच बजे पांच रुपये बारह लोग एक सौ बीस", "5 बजे 5 रुपये 12 लोग 120"),
         ("two twenty rupees", "2 20 rupees"),  # not a time before a non-time unit
     ],
 )
@@ -116,6 +120,8 @@ def test_normalize_numbers(raw, clean):
         # Lone small number words, "hundred" without a count, and पी (Hindi "drank") not after a time.
         "the one I like", "two of us came", "five a month", "hundred people", "a thousand", "वो पी गया",
         "rock and roll",
+        # A lone एक / दो is "a" / "give"; two small numbers together mean "a few"; सौ alone is left as written.
+        "एक लड़का आया", "पानी दो", "दो चार दिन", "five-six people", "सौ रुपये",
     ],
 )
 def test_normalize_numbers_leaves_other_text_alone(text):
