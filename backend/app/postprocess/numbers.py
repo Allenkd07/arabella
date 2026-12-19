@@ -29,7 +29,8 @@ _AM_PM = re.compile(
 _DEVANAGARI_AM_PM = re.compile(r"(?<![\d:.])(\d{1,2}(?::\d{2})?)\s?(पी|ए)\.?\s?एम\.?(?![ऀ-ॿ])")
 _ON_THE_HOUR_BAJE = re.compile(r"(?<![\d:.])(\d{1,2}):00(?=\s*बजे)")
 # Western (2,500,000) or Indian (2,50,000) digit grouping; lists such as "1,2,3" do not match.
-_GROUPED = re.compile(r"(?<![\d,])(?:\d{1,3}(?:,\d{3})+|\d{1,2}(?:,\d{2})+,\d{3})(?![\d,]|\.\d)")
+# A comma not followed by a digit is punctuation, so "6,41,321, 8,03,412" holds two numbers.
+_GROUPED = re.compile(r"(?<!\d)(?<!\d,)(?:\d{1,3}(?:,\d{3})+|\d{1,2}(?:,\d{2})+,\d{3})(?!\d|,\d|\.\d)")
 
 _ONES = {w: i for i, w in enumerate("zero one two three four five six seven eight nine".split())}
 _TEENS = {w: i + 10 for i, w in enumerate(
