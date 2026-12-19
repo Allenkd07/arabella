@@ -68,7 +68,36 @@ What the breakdown showed:
 - **The full large-v3 model is far better than turbo on Hindi and Hindi-English** (overall 32.2% vs 52.6%; 70% → 30% of English words in Hindi-English wrong; it no longer translated a clip into English), at about 1.4× turbo's processing time. Turbo garbled English words inside Hindi ("at 5 pm" → `अट फाइफ पे म`).
 - **Neither Whisper model wrote Malayalam script.** On every clip where large-v3 *correctly detected* Malayalam it wrote the words in Gurmukhi (Punjabi's alphabet: `ഞാൻ നാളെ ഓഫീസിൽ` → `ਨਾਲ ਓਫੇਸਿਲ`); this was with int8 on CPU and may differ at higher precision. With the language forced it did the same, and on one clip ran for over a minute without finishing (Arabella refuses to cache a transcript that never finished).
 
-The routing lesson: hints and engines must be chosen per language. Give Whisper the hint for Hindi, don't send Malayalam to Whisper at all, prefer large-v3 over turbo where speed allows, and keep a code-mix-capable engine (Gemini or Sarvam, with clean-up) for Hindi-English. These clips are short and clean; harder audio (phone calls, noise, unscripted speech) is needed to separate Gemini from Sarvam. Full command reference: [Evaluation harness](#evaluation-harness).
+The routing lesson: hints and engines must be chosen per language. Give Whisper the hint for Hindi, don't send Malayalam to Whisper at all, prefer large-v3 over turbo where speed allows, and keep a code-mix-capable engine (Gemini or Sarvam, with clean-up) for Hindi-English. These clips are short and clean, so they barely separate Gemini from Sarvam; the public sets below are harder. Full command reference: [Evaluation harness](#evaluation-harness).
+
+### Example: public recordings of unscripted and code-mixed speech
+
+Two public datasets, imported with `import`. Their references follow their own conventions, not Arabella's, so compare engines with each other rather than reading the numbers as absolute quality.
+
+**[IndicVoices](https://huggingface.co/datasets/ai4bharat/IndicVoices)** (AI4Bharat, CC BY 4.0): 15 Hindi and 15 Malayalam clips of unscripted speech from different districts, 4.3 minutes, with their verbatim transcripts as `alternatives`.
+
+| | Gemini Live | Sarvam saaras:v4 | Whisper large-v3 |
+|---|---|---|---|
+| Hindi WER | 25.1% | **20.9%** | 37.9% (1 clip hung) |
+| Malayalam WER | 37.3% | **28.7%** | 115.4% |
+| **overall WER** | 30.4% | **24.3%** | 74.4% |
+| words really wrong (Hindi / Malayalam) | 15.5% / 30.9% | **11.1% / 25.9%** | 22.7% / 269 of 285 errors in the wrong script |
+| processing per audio min | 33 s | 4 s | 172 s |
+| cost of the run | quota | ₹2.09 | 0 |
+
+- **Sarvam is the best engine on natural speech**, and the fastest. Gemini also left 3 of 30 clips with text it never finalized.
+- **The references' conventions matter.** IndicVoices writes numbers as words (`तीन हजार चार सौ बारह`) where engines write digits, and English words in Devanagari. The breakdown counts the first as *number* errors (25 of Gemini's 81 Hindi edits), and `TRANSCRIPT_SCRIPT=mixed` makes Hindi WER *worse* here (Sarvam 20.9% → 23.1%), because it writes English words in Latin letters. Write your own references in the convention your app outputs.
+
+**[MUCS 2021 Hindi-English](https://www.openslr.org/104/)** (OpenSLR 104, CC BY-SA 4.0): 11 code-mixed clips of 15–25 s from software tutorials, 3.3 minutes.
+
+| | Gemini Live | Sarvam saaras:v4 | Whisper large-v3 |
+|---|---|---|---|
+| WER (after `mixed,numbers`) | 40.0% | 42.5% | 38.1% (10 clips) |
+| *script* errors | 67 | 93 | 34 |
+| words really wrong | 76 of 402 (19%) | 72 of 402 (18%) | 53 of 367 (14%), plus 43 in Urdu script |
+
+- **The three engines are close on code-mixed tutorials.** Whisper's lower WER comes mostly from writing English words in Latin letters like the references; Gemini and Sarvam often write them in Devanagari (`text editor` → `टेक्स्ट एडिटर`). The breakdown recognises those by sound as *script* errors, but clean-up only converts words in its word list, so most remain.
+- **MUCS references are noisy**: segment timings are sometimes off, and some references miss a sentence the speaker said. Good enough to compare engines, not for absolute numbers.
 
 ---
 
