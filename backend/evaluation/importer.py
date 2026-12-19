@@ -2,8 +2,10 @@
 
 The folder holds audio files (any format ffmpeg or afconvert reads) and their transcripts, either
 
-  transcripts.csv / transcripts.tsv   header row with columns file, reference and optionally language
-                                      (transcript or text are accepted for reference, audio or path for file)
+  transcripts.csv / transcripts.tsv   header row with columns file, reference and optionally language and
+                                      alternatives (other correct transcripts separated by |, e.g. a verbatim
+                                      one; also accepted as alternative or verbatim). Transcript or text are
+                                      accepted for reference, audio or path for file
   <name>.txt next to <name>.m4a       one transcript per recording; the language comes from --lang
 
 A clip's id is made from its file name. Importing again skips clips already in the manifest, so after fixing
@@ -24,6 +26,7 @@ _COLUMNS = {
     "file": ("file", "audio", "path"),
     "reference": ("reference", "transcript", "text"),
     "language": ("language", "lang"),
+    "alternatives": ("alternatives", "alternative", "verbatim"),
 }
 
 
@@ -33,6 +36,7 @@ class Entry:
     clip_id: str
     language: str
     reference: str
+    alternatives: tuple[str, ...] = ()
 
 
 @dataclass
@@ -62,7 +66,7 @@ def read_entries(folder: Path, *, language: str | None = None) -> tuple[list[Ent
     entries: list[Entry] = []
     problems: dict[str, str] = {}
     by_id: dict[str, Path] = {}
-    for source, reference, lang in rows:
+    for source, reference, lang, alternatives in rows:
         name = source.name
         clip_id = clip_id_for(source)
         if not source.is_file():
@@ -83,7 +87,7 @@ def read_entries(folder: Path, *, language: str | None = None) -> tuple[list[Ent
             problems[name] = "no language: add a language column or pass --lang"
         else:
             by_id[clip_id] = source
-            entries.append(Entry(source, clip_id, lang, reference.strip()))
+            entries.append(Entry(source, clip_id, lang, reference.strip(), alternatives))
     return entries, problems
 
 
@@ -104,7 +108,12 @@ def import_folder(
             continue
         try:
             append_clip(
-                entry.source, clip_id=entry.clip_id, language=entry.language, reference=entry.reference, manifest=manifest
+                entry.source,
+                clip_id=entry.clip_id,
+                language=entry.language,
+                reference=entry.reference,
+                manifest=manifest,
+                alternatives=entry.alternatives,
             )
         except ValueError as exc:
             result.failed[entry.source.name] = str(exc)
@@ -116,7 +125,7 @@ def import_folder(
     return result
 
 
-def _table_rows(table: Path, language: str | None) -> list[tuple[Path, str, str | None]]:
+def _table_rows(table: Path, language: str | None) -> list[tuple[Path, str, str | None, tuple[str, ...]]]:
     delimiter = "\t" if table.suffix == ".tsv" else ","
     with table.open(encoding="utf-8-sig", newline="") as fh:  # -sig: spreadsheets often add a BOM
         reader = csv.DictReader(fh, delimiter=delimiter)
@@ -132,13 +141,15 @@ def _table_rows(table: Path, language: str | None) -> list[tuple[Path, str, str 
             if not file_name:
                 continue
             lang = (row.get(column["language"]) or "").strip() if column["language"] else ""
-            rows.append((table.parent / file_name, row.get(column["reference"]) or "", lang or language))
+            others = (row.get(column["alternatives"]) or "") if column["alternatives"] else ""
+            alternatives = tuple(a.strip() for a in others.split("|") if a.strip())
+            rows.append((table.parent / file_name, row.get(column["reference"]) or "", lang or language, alternatives))
         return rows
 
 
-def _sidecar_rows(folder: Path, language: str | None) -> list[tuple[Path, str | None, str | None]]:
+def _sidecar_rows(folder: Path, language: str | None) -> list[tuple[Path, str | None, str | None, tuple[str, ...]]]:
     rows = []
     for audio in sorted(p for p in folder.iterdir() if p.suffix.lower() in AUDIO_SUFFIXES):
         transcript = audio.with_suffix(".txt")
-        rows.append((audio, transcript.read_text(encoding="utf-8-sig") if transcript.is_file() else None, language))
+        rows.append((audio, transcript.read_text(encoding="utf-8-sig") if transcript.is_file() else None, language, ()))
     return rows

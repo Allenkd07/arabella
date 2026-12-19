@@ -26,7 +26,15 @@ from evaluation.breakdown import explain
 from evaluation.dataset import DATA_DIR, MANIFEST, add_clip, audio_hash, load_manifest, read_pcm
 from evaluation.importer import import_folder
 from evaluation.metrics import count_errors, normalize
-from evaluation.report import PRICES_INR_PER_MIN, render, render_breakdown, render_speed_cost, score, speed_cost
+from evaluation.report import (
+    PRICES_INR_PER_MIN,
+    best_reference,
+    render,
+    render_breakdown,
+    render_speed_cost,
+    score,
+    speed_cost,
+)
 from evaluation.runner import RESULTS_DIR, Transcript, load_result, run
 
 
@@ -214,6 +222,8 @@ def cmd_show(args: argparse.Namespace) -> None:
     if clip is None:
         sys.exit(f"No clip {args.clip_id!r} in the manifest")
     print(f"{clip.id} ({clip.language})\n  reference : {normalize(clip.reference)}")
+    for alternative in clip.alternatives:
+        print(f"  alternative: {normalize(alternative)}")
     current = audio_hash(read_pcm(workspace.data_dir / clip.audio))
     for label in _labels([args.label] if args.label else [], workspace):
         transcript = load_result(label, clip.id, workspace.results_dir)
@@ -224,9 +234,11 @@ def cmd_show(args: argparse.Namespace) -> None:
             print(f"  {label}: transcript is of an older recording; run again to update")
             continue
         for name, shown in [(label, transcript)] + [(f"{label} +{c}", _postprocessed(transcript, c)) for c in args.clean]:
-            counts = count_errors(clip.reference, shown.delivered)
-            print(f"  {name}: WER {counts.wer:.1%}  CER {counts.cer:.1%}\n    hypothesis: {normalize(shown.delivered)}")
-            why, errors = explain(clip.reference, shown.delivered)
+            reference = best_reference(clip, shown.delivered)
+            counts = count_errors(reference, shown.delivered)
+            against = "" if reference == clip.reference else "  (scored against the alternative)"
+            print(f"  {name}: WER {counts.wer:.1%}  CER {counts.cer:.1%}{against}\n    hypothesis: {normalize(shown.delivered)}")
+            why, errors = explain(reference, shown.delivered)
             if why.edits:
                 print(
                     f"    edits: {why.number} number, {why.script} script, {why.spelling} spelling, {why.spacing} spacing, "

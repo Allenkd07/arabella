@@ -105,6 +105,23 @@ def test_folder_without_transcripts_or_with_a_bad_header_is_refused(tmp_path):
         read_entries(tmp_path)
 
 
+def test_import_reads_alternative_transcripts(tmp_path):
+    source = tmp_path / "iv"
+    _wav(source / "a.wav")
+    _wav(source / "b.wav")
+    (source / "transcripts.csv").write_text(
+        "file,reference,verbatim,language\na.wav,അപ്പോൾ വരാം,അപ്പോ വരാം | അപ്പൊ വരാം,ml\nb.wav,same,same,ml\n",
+        encoding="utf-8",
+    )
+    manifest = tmp_path / "ws" / "manifest.jsonl"
+    manifest.parent.mkdir()
+    import_folder(source, manifest)
+    a, b = load_manifest(manifest)
+    assert a.alternatives == ("അപ്പോ വരാം", "അപ്പൊ വരാം") and a.references[0] == "അപ്പോൾ വരാം"
+    assert b.alternatives == ()  # an alternative equal to the reference is dropped
+    assert '"alternatives"' not in manifest.read_text(encoding="utf-8").splitlines()[1]
+
+
 def _wav(path):
     path.parent.mkdir(parents=True, exist_ok=True)
     with wave.open(str(path), "wb") as wav:

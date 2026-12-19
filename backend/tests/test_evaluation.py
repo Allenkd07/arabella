@@ -273,6 +273,16 @@ def test_text_left_unfinished_is_scored_and_cleaned_like_the_app_shows_it():
     assert cleaned.delivered == "कल कल meeting है"
 
 
+def test_a_clip_is_scored_against_its_closest_reference():
+    from evaluation.report import best_reference
+
+    clip = Clip(id="a", audio="a.wav", language="ml", reference="അപ്പോൾ നമുക്ക് പോകാം", alternatives=("അപ്പോ നമുക്ക് പോകാം",))
+    assert best_reference(clip, "അപ്പോ നമുക്ക് പോകാം") == "അപ്പോ നമുക്ക് പോകാം"
+    assert best_reference(clip, "അപ്പോൾ നമുക്ക്") == clip.reference
+    report = score("run", [clip], {"a": _transcript("a", "അപ്പോ നമുക്ക് പോകാം")}, {"a": ""})
+    assert report.overall.word_edits == 0
+
+
 def test_speed_cost_uses_scored_clips_fast_runs_and_prices():
     from dataclasses import replace
 

@@ -24,6 +24,13 @@ class Clip:
     audio: str  # path relative to the data directory
     language: str  # tag used to group scores, e.g. "hi", "ml", "en", "hi-en" for code-switched speech
     reference: str  # the correct transcript, in the script you want the output in
+    # Other correct transcripts, e.g. a verbatim one beside a normalized one; a clip is scored against whichever
+    # of reference and alternatives the engine's text is closest to.
+    alternatives: tuple[str, ...] = ()
+
+    @property
+    def references(self) -> tuple[str, ...]:
+        return (self.reference, *self.alternatives)
 
 
 def load_manifest(manifest: Path = MANIFEST) -> list[Clip]:
@@ -34,7 +41,9 @@ def load_manifest(manifest: Path = MANIFEST) -> list[Clip]:
         if not line.strip():
             continue
         try:
-            clips.append(Clip(**json.loads(line)))
+            data = json.loads(line)
+            data["alternatives"] = tuple(data.get("alternatives", ()))
+            clips.append(Clip(**data))
         except (TypeError, json.JSONDecodeError) as exc:
             raise ValueError(f"{manifest.name} line {line_no}: {exc}") from exc
     ids = [clip.id for clip in clips]
@@ -68,7 +77,9 @@ def add_clip(source: Path, *, clip_id: str, language: str, reference: str, manif
     return append_clip(source, clip_id=clip_id, language=language, reference=reference, manifest=manifest)
 
 
-def append_clip(source: Path, *, clip_id: str, language: str, reference: str, manifest: Path) -> Clip:
+def append_clip(
+    source: Path, *, clip_id: str, language: str, reference: str, manifest: Path, alternatives: tuple[str, ...] = ()
+) -> Clip:
     """add_clip without the duplicate check, for callers that already checked the whole manifest once."""
     if not _CLIP_ID.match(clip_id):
         raise ValueError("Clip id must be lowercase letters, digits, '-' or '_'")
@@ -81,9 +92,15 @@ def append_clip(source: Path, *, clip_id: str, language: str, reference: str, ma
     target = manifest.parent / "clips" / f"{clip_id}.wav"
     target.parent.mkdir(parents=True, exist_ok=True)
     convert_audio(source, target)
-    clip = Clip(id=clip_id, audio=f"clips/{clip_id}.wav", language=language.strip(), reference=reference.strip())
+    others = tuple(a.strip() for a in alternatives if a.strip() and a.strip() != reference.strip())
+    clip = Clip(
+        id=clip_id, audio=f"clips/{clip_id}.wav", language=language.strip(), reference=reference.strip(), alternatives=others
+    )
+    record = asdict(clip)
+    if not others:
+        del record["alternatives"]  # manifests without alternatives stay as they were
     with manifest.open("a", encoding="utf-8") as fh:
-        fh.write(json.dumps(asdict(clip), ensure_ascii=False) + "\n")
+        fh.write(json.dumps(record, ensure_ascii=False) + "\n")
     return clip
 
 

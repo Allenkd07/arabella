@@ -22,6 +22,15 @@ class Report:
     unfinished: list[str] = field(default_factory=list)  # clips whose text ends in an interim the engine never finalized
 
 
+def best_reference(clip: Clip, hypothesis: str) -> str:
+    """The clip's reference or alternative transcript the hypothesis is closest to (fewest word edits, then
+    character edits); the reference itself on a tie."""
+    def cost(reference: str) -> tuple[int, int]:
+        counts = count_errors(reference, hypothesis)
+        return counts.word_edits, counts.char_edits
+    return min(clip.references, key=cost)
+
+
 def score(
     label: str, clips: list[Clip], transcripts: dict[str, Transcript], audio_hashes: dict[str, str]
 ) -> Report:
@@ -37,11 +46,12 @@ def score(
             continue
         if transcript.unfinished_interim:
             report.unfinished.append(clip.id)
-        counts = count_errors(clip.reference, transcript.delivered)
+        reference = best_reference(clip, transcript.delivered)
+        counts = count_errors(reference, transcript.delivered)
         report.per_clip[clip.id] = counts
         report.per_language[clip.language] = report.per_language.get(clip.language, ErrorCounts()) + counts
         report.overall += counts
-        why = breakdown(clip.reference, transcript.delivered)
+        why = breakdown(reference, transcript.delivered)
         report.breakdown_per_language[clip.language] = report.breakdown_per_language.get(clip.language, Breakdown()) + why
         report.breakdown_overall += why
     return report

@@ -467,7 +467,7 @@ python -m evaluation show hinglish-01 --clean mixed,numbers
 ```
 
 - **Comparing engines:** set `STT_PROVIDER` (and its key) in `backend/.env`, then `run`; each engine's transcripts are cached under its own label (e.g. `sarvam-saaras-v4-transcribe`), and `score` puts every cached label side by side.
-- **Your own audio:** `import` adds a folder of recordings to a separate workspace; pass the same `--data` to `run`, `score` and `show`. The folder holds either `transcripts.csv` / `transcripts.tsv` (header row: `file`, `reference`, optional `language`; `transcript`/`text` and `audio`/`path` also work) or a `.txt` transcript next to each recording (language from `--lang`). Clip ids come from file names. Problems are listed per file and the rest are imported; running the same import again skips clips already imported.
+- **Your own audio:** `import` adds a folder of recordings to a separate workspace; pass the same `--data` to `run`, `score` and `show`. The folder holds either `transcripts.csv` / `transcripts.tsv` (header row: `file`, `reference`, optional `language` and `alternatives`; `transcript`/`text`, `audio`/`path` and `verbatim` also work) or a `.txt` transcript next to each recording (language from `--lang`). `alternatives` holds other correct transcripts separated by `|`, such as a verbatim transcript beside a normalized one; each clip is scored against whichever of its transcripts the engine's text is closest to. Clip ids come from file names. Problems are listed per file and the rest are imported; running the same import again skips clips already imported.
 
   ```bash
   python -m evaluation import ~/calls --data ~/calls-eval --lang hi-en
