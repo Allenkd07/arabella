@@ -90,6 +90,18 @@ def test_pipeline_runs_steps_in_a_fixed_order():
         ("5 बजे और 5:00 बजे", "5 बजे और 5 बजे"),
         ("I paid 2,500 rupees, then 2,50,000 and 1,000,000.", "I paid 2500 rupees, then 250000 and 1000000."),
         ("Rs.2,500 only", "Rs.2500 only"),
+        ("कल meeting है at 5 पी एम please", "कल meeting है at 5 pm please"),
+        ("7:30 ए.एम. को", "7:30 am को"),
+        ("leaves at seven thirty tomorrow", "leaves at 7:30 tomorrow"),
+        ("Seven forty-five works", "7:45 works"),
+        ("I paid two thousand five hundred rupees", "I paid 2500 rupees"),
+        ("two hundred and fifty people, three lakh rupees", "250 people, 300000 rupees"),
+        ("meet at five p.m. today", "meet at 5 pm today"),
+        ("ten minutes and twenty-five percent", "10 minutes and 25 percent"),
+        ("at nine o'clock", "at 9 o'clock"),
+        ("five बजे", "5 बजे"),
+        ("five-six people, ten, eleven", "5-6 people, 10, 11"),  # separate numbers keep their separators
+        ("two twenty rupees", "2 20 rupees"),  # not a time before a non-time unit
     ],
 )
 def test_normalize_numbers(raw, clean):
@@ -98,7 +110,13 @@ def test_normalize_numbers(raw, clean):
 
 @pytest.mark.parametrize(
     "text",
-    ["17:00 pm", "5:75 pm", "pick 1,2,3 now", "costs 1,500.50", "version 2.5 pm", "5 a month", "3:30 बजे", "10:00 बजे के बाद नहीं, 10:05"],
+    [
+        "17:00 pm", "5:75 pm", "pick 1,2,3 now", "costs 1,500.50", "version 2.5 pm", "5 a month", "3:30 बजे",
+        "10:00 बजे के बाद नहीं, 10:05",
+        # Lone small number words, "hundred" without a count, and पी (Hindi "drank") not after a time.
+        "the one I like", "two of us came", "five a month", "hundred people", "a thousand", "वो पी गया",
+        "rock and roll",
+    ],
 )
 def test_normalize_numbers_leaves_other_text_alone(text):
     expected = text.replace("10:00 बजे", "10 बजे")

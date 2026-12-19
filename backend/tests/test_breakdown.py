@@ -1,3 +1,5 @@
+import pytest
+
 from evaluation.breakdown import Breakdown, WordError, breakdown, explain, word_language
 from evaluation.dataset import Clip
 from evaluation.metrics import align, count_errors, edit_distance
@@ -31,6 +33,32 @@ def test_joined_or_split_words_are_spacing():
     b, errors = explain("अम्मा मीनकरी बनाई", "अम्मा मीन करी बनाई")
     assert (b.spacing, b.wrong) == (2, 0)
     assert errors == [WordError("spacing", "मीनकरी", "मीन करी")]
+
+
+@pytest.mark.parametrize(
+    ("reference", "hypothesis"),
+    [
+        ("കുട എടുക്കാൻ മറക്കരുത്", "കുടയെടുക്കാൻ മറക്കരുത്"),  # glide inserted
+        ("എനിക്ക് ഒരു ചായ", "എനിക്കൊരു ചായ"),  # virama dropped, vowel becomes a sign
+        ("അവൻ ഇവിടെ ഉണ്ട്", "അവനിവിടെ ഉണ്ട്"),  # chillu becomes a full consonant
+    ],
+)
+def test_malayalam_sandhi_joins_are_spacing(reference, hypothesis):
+    b, errors = explain(reference, hypothesis)
+    assert (b.spacing, b.wrong) == (2, 0)
+    assert [e.kind for e in errors] == ["spacing"]
+
+
+def test_a_different_malayalam_word_next_to_a_join_is_still_wrong():
+    b = breakdown("കുട എടുക്കാൻ", "കാർ എടുക്കാൻ")
+    assert (b.spacing, b.wrong) == (0, 1)
+
+
+def test_number_words_read_on_one_side_only_never_make_a_negative_bucket():
+    b = breakdown("two thousand people", "two thousands people")
+    assert (b.edits, b.number, b.wrong) == (1, 0, 1)
+    b = breakdown("leaves at 7 30", "leaves at seven thirty")
+    assert (b.edits, b.number, b.wrong) == (2, 2, 0)
 
 
 def test_spacing_next_to_a_wrong_word_is_split_out():

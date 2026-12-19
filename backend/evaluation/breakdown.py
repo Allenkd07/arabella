@@ -4,7 +4,9 @@ Every word edit that WER counts goes into exactly one bucket, so the buckets alw
 
   number   a number written in another format (5:00 p.m. / 5 pm, 2,500 / 2500)
   script   a word written in the other script (ऑर्डर / order, kal / कल), as listed in the clean-up word list
-  spacing  the same letters split into words differently (മീൻകറിയും / മീൻ കറിയും)
+  spacing  the same letters split into words differently (മീൻകറിയും / മീൻ കറിയും), including Malayalam words
+           joined by sandhi, where joining changes the letters at the join (കുട എടുക്കാൻ / കുടയെടുക്കാൻ,
+           എനിക്ക് ഒരു / എനിക്കൊരു)
   other script  a wrong word written in a script the reference never uses: Malayalam speech written in
            Cyrillic or Tamil letters, Hindi in Urdu script, romanized Malayalam. Usually the engine picked
            the wrong language, or wrote the right sounds in the wrong alphabet
@@ -85,11 +87,13 @@ def explain(reference: str, hypothesis: str, lexicon: Lexicon | None = None) -> 
     """The breakdown for one clip, and its spacing and wrong-word errors in reading order."""
     lexicon = lexicon or default_lexicon()
     raw_ref, raw_hyp = normalize(reference).split(), normalize(hypothesis).split()
+    edits = edit_distance(raw_ref, raw_hyp)
     ref, hyp = _words(reference), _words(hypothesis)
+    if edit_distance(ref, hyp) > edits:  # numbers read on one side only ("two thousands" / "two thousand")
+        ref, hyp = raw_ref, raw_hyp
     ref_keys = [_script_key(w, lexicon) for w in ref]
     hyp_keys = [_script_key(w, lexicon) for w in hyp]
 
-    edits = edit_distance(raw_ref, raw_hyp)
     after_numbers = edit_distance(ref, hyp)
     pairs = [
         _Pair(
@@ -216,6 +220,25 @@ def _spacing_end(run: list[_Pair], start: int) -> int | None:
     for end in range(start + 2, len(run) + 1):
         ref = "".join(p.ref_key for p in run[start:end] if p.ref_key is not None)
         hyp = "".join(p.hyp_key for p in run[start:end] if p.hyp_key is not None)
-        if ref and ref == hyp:
+        if ref and _join_key(ref) == _join_key(hyp):
             return end
     return None
+
+
+# Malayalam sandhi: joining two words turns a word-initial vowel into a vowel sign, drops the virama or chillu
+# before it (എനിക്ക് ഒരു -> എനിക്കൊരു, അവൻ ഇവിടെ -> അവനിവിടെ) or inserts a glide (കുട എടുക്കാൻ -> കുടയെടുക്കാൻ).
+_ML_VOWEL_SIGNS = str.maketrans({
+    "അ": "", "ആ": "ാ", "ഇ": "ി", "ഈ": "ീ", "ഉ": "ു", "ഊ": "ൂ", "ഋ": "ൃ",
+    "എ": "െ", "ഏ": "േ", "ഐ": "ൈ", "ഒ": "ൊ", "ഓ": "ോ", "ഔ": "ൌ",
+})
+_ML_CHILLU = str.maketrans({"ൺ": "ണ", "ൻ": "ന", "ർ": "ര", "ൽ": "ല", "ൾ": "ള", "ൿ": "ക", "\u0d4d": "", "\u200d": ""})
+_ML_GLIDE = re.compile(r"[യവ](?=[\u0d3e-\u0d4c\u0d57])")
+
+
+def _join_key(letters: str) -> str:
+    """The letters of a stretch with the changes sandhi makes at Malayalam word joins undone, so a joined
+    and a split spelling compare equal. Text in other scripts is unchanged."""
+    if not any("\u0d00" <= ch <= "\u0d7f" for ch in letters):
+        return letters
+    letters = unicodedata.normalize("NFC", letters).translate(_ML_VOWEL_SIGNS).translate(_ML_CHILLU)
+    return unicodedata.normalize("NFC", _ML_GLIDE.sub("", letters))
