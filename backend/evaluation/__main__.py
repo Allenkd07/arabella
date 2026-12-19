@@ -87,7 +87,11 @@ def _postprocessed(transcript: Transcript, clean: str) -> Transcript:
     """Applies clean-up steps ("mixed", "mixed,numbers") to a cached raw transcript, segment by segment as
     the live route does."""
     transform = pipeline(clean.split(","))
-    return replace(transcript, hypothesis=" ".join(transform(s.text) for s in transcript.segments))
+    return replace(
+        transcript,
+        hypothesis=" ".join(transform(s.text) for s in transcript.segments),
+        unfinished_interim=transform(transcript.unfinished_interim) if transcript.unfinished_interim else "",
+    )
 
 
 def _clean_spec(value: str) -> str:
@@ -217,9 +221,9 @@ def cmd_show(args: argparse.Namespace) -> None:
             print(f"  {label}: transcript is of an older recording; run again to update")
             continue
         for name, shown in [(label, transcript)] + [(f"{label} +{c}", _postprocessed(transcript, c)) for c in args.clean]:
-            counts = count_errors(clip.reference, shown.hypothesis)
-            print(f"  {name}: WER {counts.wer:.1%}  CER {counts.cer:.1%}\n    hypothesis: {normalize(shown.hypothesis)}")
-            why, errors = explain(clip.reference, shown.hypothesis)
+            counts = count_errors(clip.reference, shown.delivered)
+            print(f"  {name}: WER {counts.wer:.1%}  CER {counts.cer:.1%}\n    hypothesis: {normalize(shown.delivered)}")
+            why, errors = explain(clip.reference, shown.delivered)
             if why.edits:
                 print(
                     f"    edits: {why.number} number, {why.script} script, {why.spacing} spacing, "
@@ -228,7 +232,7 @@ def cmd_show(args: argparse.Namespace) -> None:
             for error in errors:
                 print(f"      {error.kind:<12} {error.reference or '(nothing)'} -> {error.hypothesis or '(nothing)'}")
         if transcript.unfinished_interim:
-            print(f"    left unfinished: {transcript.unfinished_interim}")
+            print(f"    left unfinished (scored, as the app keeps it): {transcript.unfinished_interim}")
 
 
 def main() -> None:

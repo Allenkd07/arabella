@@ -19,6 +19,7 @@ class Report:
     breakdown_overall: Breakdown = field(default_factory=Breakdown)
     missing: list[str] = field(default_factory=list)  # clips with no cached transcript for this label
     stale: list[str] = field(default_factory=list)  # cached transcript is of an older recording of the clip
+    unfinished: list[str] = field(default_factory=list)  # clips whose text ends in an interim the engine never finalized
 
 
 def score(
@@ -34,11 +35,13 @@ def score(
         if transcript.audio_sha256 != audio_hashes.get(clip.id):
             report.stale.append(clip.id)
             continue
-        counts = count_errors(clip.reference, transcript.hypothesis)
+        if transcript.unfinished_interim:
+            report.unfinished.append(clip.id)
+        counts = count_errors(clip.reference, transcript.delivered)
         report.per_clip[clip.id] = counts
         report.per_language[clip.language] = report.per_language.get(clip.language, ErrorCounts()) + counts
         report.overall += counts
-        why = breakdown(clip.reference, transcript.hypothesis)
+        why = breakdown(clip.reference, transcript.delivered)
         report.breakdown_per_language[clip.language] = report.breakdown_per_language.get(clip.language, Breakdown()) + why
         report.breakdown_overall += why
     return report
@@ -71,6 +74,11 @@ def render(reports: list[Report], clips: list[Clip]) -> str:
             lines.append(
                 f"{report.label}: {len(report.stale)} clip(s) re-recorded since transcribed, not scored "
                 f"(run again to update): {', '.join(report.stale)}"
+            )
+        if report.unfinished:
+            lines.append(
+                f"{report.label}: {len(report.unfinished)} clip(s) end in text the engine never finalized, scored as "
+                f"the app shows it: {', '.join(report.unfinished)}"
             )
     return "\n".join(lines)
 

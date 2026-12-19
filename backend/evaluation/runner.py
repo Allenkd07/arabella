@@ -47,6 +47,12 @@ class Transcript:
     realtime: bool | None = None  # audio was paced like a live mic (False: run --fast)
     finish_seconds: float | None = None  # from the end of the audio to the last text: what a user waits for
 
+    @property
+    def delivered(self) -> str:
+        """The text a user ends up with: the final segments plus any interim left unfinished, which the live
+        app keeps rather than drops. This is what gets scored."""
+        return " ".join(t for t in (self.hypothesis, self.unfinished_interim) if t)
+
 
 async def transcribe(
     provider: SpeechToTextProvider, pcm: bytes, *, realtime: bool = True

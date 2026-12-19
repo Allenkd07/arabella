@@ -215,6 +215,22 @@ def test_postprocessed_transcript_is_rewritten_segment_by_segment():
     assert _postprocessed(transcript, "mixed").hypothesis == "कल meeting है. मैंने order cancel किया"
 
 
+def test_text_left_unfinished_is_scored_and_cleaned_like_the_app_shows_it():
+    from dataclasses import replace
+
+    from evaluation.__main__ import _postprocessed
+
+    clips = [Clip(id="a", audio="a.wav", language="hi-en", reference="कल meeting है")]
+    blank = replace(_transcript("a", ""), unfinished_interim="कल मीटिंग है")
+    assert blank.delivered == "कल मीटिंग है"
+    report = score("run", clips, {"a": blank}, {"a": ""})
+    assert report.unfinished == ["a"] and report.overall.word_edits == 1
+    assert "1 clip(s) end in text the engine never finalized" in render([report], clips)
+
+    cleaned = _postprocessed(replace(blank, segments=[runner.Segment("Kal", None)]), "mixed")
+    assert cleaned.delivered == "कल कल meeting है"
+
+
 def test_speed_cost_uses_scored_clips_fast_runs_and_prices():
     from dataclasses import replace
 
