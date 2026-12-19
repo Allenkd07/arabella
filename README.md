@@ -51,23 +51,24 @@ python -m evaluation score --data ~/calls-eval --breakdown
 
 Short read-aloud clips; word error rate (lower is better).
 
-| language | Gemini Live | Whisper large-v3 | Whisper large-v3-turbo | turbo, told the language |
-|---|---|---|---|---|
-| English | 0.0% | 2.2% | 2.2% | 2.2% |
-| Hindi | 4.8% | 16.7% | 47.6% | 28.6% |
-| Hindi-English | 41.4% → **0.0%** after clean-up | 29.3% | 69.0% | 69.0% |
-| Malayalam | 7.7% | 115.4% | 111.5% | 361.5% |
-| **overall** | 16.4% → **1.2%** after clean-up | 32.2% | 52.6% | 86.0% |
-| **processing (Apple M-series CPU, int8)** | not measured yet | 174 s per audio min | 122 s per audio min | similar |
-| **₹ per minute** | see Google's pricing | 0 (local) | 0 (local) | 0 (local) |
+| language | Gemini Live | Sarvam saaras:v4 | Whisper large-v3 | Whisper large-v3-turbo | turbo, told the language |
+|---|---|---|---|---|---|
+| English | 0.0% | 6.7% → **2.2%** after clean-up | 2.2% | 2.2% | 2.2% |
+| Hindi | 4.8% | 4.8% | 16.7% | 47.6% | 28.6% |
+| Hindi-English | 41.4% → **0.0%** after clean-up | 36.2% → **1.7%** after clean-up | 29.3% | 69.0% | 69.0% |
+| Malayalam | 7.7% | 15.4% | 115.4% | 111.5% | 361.5% |
+| **overall** | 16.4% → **1.2%** after clean-up | 17.5% → **3.5%** after clean-up | 32.2% | 52.6% | 86.0% |
+| **processing** | not measured yet | 6 s per audio min (cloud) | 174 s per audio min (Apple M-series CPU, int8) | 122 s per audio min | similar |
+| **₹ per minute** | see Google's pricing | 0.49 (pay as you go, excl. GST) | 0 (local) | 0 (local) | 0 (local) |
 
 What the breakdown showed:
 - **Gemini made no real recognition errors.** All 28 of its errors were format: 23 *script* (Hindi-English written all in Devanagari or all in Latin letters), 3 *number* (`5:00 p.m.` vs `5 pm`), 2 *spacing* in Malayalam. Arabella's deterministic clean-up (`TRANSCRIPT_SCRIPT=mixed`, `TRANSCRIPT_NUMBERS=normalized`) removes all but the Malayalam spacing, so the error rate drops from 16.4% to 1.2% with no extra model calls.
+- **Sarvam is close behind Gemini, faster and priced per minute.** After clean-up only 2 of its 30 errors were real: `headphones` → `headphone`, and `so` written as `सो`, which clean-up can't safely convert because `सो` is also Hindi for "sleep". The rest were format: Hindi-English written all in Devanagari (`ऑर्डर कैंसिल`), times spelled out (`seven thirty`), and 4 Malayalam *spacing* errors where it joined words by sandhi (`കുട എടുക്കാൻ` → `കുടയെടുക്കാൻ`), which are valid spellings but still count towards the error rate. The whole 20-clip run cost ₹0.75.
 - **Whisper turbo heard Malayalam but wrote it in the wrong alphabet.** All 29 of its Malayalam errors were *other script*: Cyrillic (`ഞാൻ നാളെ` → `нян нали`) and Tamil, because it guessed the wrong language. Telling it the language made it worse: forced to write Malayalam, turbo produced invented Chinese characters. Almost half its Hindi errors (9 of 20) were Urdu script, which the language hint fixes (47.6% → 28.6%).
 - **The full large-v3 model is far better than turbo on Hindi and Hindi-English** (overall 32.2% vs 52.6%; 70% → 30% of English words in Hindi-English wrong; it no longer translated a clip into English), at about 1.4× turbo's processing time. Turbo garbled English words inside Hindi ("at 5 pm" → `अट फाइफ पे म`).
 - **Neither Whisper model wrote Malayalam script.** On every clip where large-v3 *correctly detected* Malayalam it wrote the words in Gurmukhi (Punjabi's alphabet: `ഞാൻ നാളെ ഓഫീസിൽ` → `ਨਾਲ ਓਫੇਸਿਲ`); this was with int8 on CPU and may differ at higher precision. With the language forced it did the same, and on one clip ran for over a minute without finishing (Arabella refuses to cache a transcript that never finished).
 
-The routing lesson: hints and engines must be chosen per language. Give Whisper the hint for Hindi, don't send Malayalam to Whisper at all, prefer large-v3 over turbo where speed allows, and keep a code-mix-capable engine for Hindi-English. Full command reference: [Evaluation harness](#evaluation-harness).
+The routing lesson: hints and engines must be chosen per language. Give Whisper the hint for Hindi, don't send Malayalam to Whisper at all, prefer large-v3 over turbo where speed allows, and keep a code-mix-capable engine (Gemini or Sarvam, with clean-up) for Hindi-English. These clips are short and clean; harder audio (phone calls, noise, unscripted speech) is needed to separate Gemini from Sarvam. Full command reference: [Evaluation harness](#evaluation-harness).
 
 ---
 
@@ -315,7 +316,7 @@ All environment-specific settings come from environment variables, or from `back
 | `WHISPER_DEVICE` / `WHISPER_COMPUTE_TYPE` | no | `auto` / `int8` | `int8` is fastest on CPU; use `cuda` / `float16` on an NVIDIA GPU |
 | `STT_LANGUAGES` | no | *(empty)* | Comma-separated BCP-47 hints, e.g. `hi-IN,en-IN`. **Empty = automatic detection** (recommended; it handles code-switching). Sarvam and Whisper use a single code such as `ml-IN`; several codes mean automatic detection |
 | `TRANSCRIPT_SCRIPT` | no | `as_is` | `mixed` writes Hindi words in Devanagari and English words in Latin letters ("कल meeting है"), whichever script the engine chose; words not in `app/postprocess/hinglish.tsv` are left as they are. `as_is` keeps the engine's text |
-| `TRANSCRIPT_NUMBERS` | no | `as_is` | `normalized` gives numbers the engine wrote as digits one format: `5:00 p.m.` → `5 pm`, `7:30 A.M.` → `7:30 am`, `5:00 बजे` → `5 बजे`, `2,50,000` → `250000` |
+| `TRANSCRIPT_NUMBERS` | no | `as_is` | `normalized` gives numbers one format: `5:00 p.m.` / `5 पी एम` → `5 pm`, `7:30 A.M.` → `7:30 am`, `5:00 बजे` → `5 बजे`, `2,50,000` → `250000`, and English number words become digits (`seven thirty` → `7:30`, `two thousand five hundred` → `2500`; a lone `one`…`nine` only before a unit such as `pm` or `rupees`) |
 | `STT_DAILY_SESSION_LIMIT` | no | *(empty)* | App-wide live sessions per day, reset at midnight Pacific like the Gemini quota. Set to ~80% of the model's requests-per-day limit ([AI Studio rate limits](https://aistudio.google.com/rate-limit)). Empty = no app-level cap |
 | `CORS_ORIGINS` | no | *(empty)* | Only needed if a different origin calls the API. Empty = same origin only |
 
@@ -476,7 +477,7 @@ python -m evaluation show hinglish-01 --clean mixed,numbers
 - **Clips** are converted to 16 kHz mono PCM16 WAV (with `ffmpeg` if installed, otherwise macOS `afconvert`) and streamed in real-time 100 ms chunks, exactly like the browser.
 - **Transcripts are cached** per run label (default `provider-model-mode`, or `--label`), clip and audio hash, so scoring and post-processing experiments cost no quota. `--force` re-runs. `run` always caches the engine's raw text; clean-up is applied at scoring time with `--clean`.
 - **References** are written in the target convention: mixed script for Hindi (Hindi words in Devanagari, English words in Latin, e.g. "कल meeting है"), Malayalam script for Malayalam; numbers as digits (`5 pm`, `7:30`, `2500`). Text is compared after Unicode NFC, lowercasing, removing punctuation, and ignoring Devanagari nukta and chandrabindu (ज़्यादा = ज्यादा, माँ = मां).
-- **Error breakdown** (`--breakdown`; `show` lists each error): every word edit is put in one bucket: *number* (another number format), *script* (the same word in the other script, per the clean-up word list `hinglish.tsv`), *spacing* (words joined or split differently), *other script* (a wrong word in a script the reference never uses: Malayalam written in Cyrillic or Tamil letters, Hindi in Urdu script, romanized words missing from the word list; usually a wrong language guess) or *wrong* (a different, missing or extra word). The buckets add up to the WER numerator. Wrong words are also split into English and Indian-language words, judged by how the word is written.
+- **Error breakdown** (`--breakdown`; `show` lists each error): every word edit is put in one bucket: *number* (another number format), *script* (the same word in the other script, per the clean-up word list `hinglish.tsv`), *spacing* (words joined or split differently, including Malayalam sandhi joins such as `കുട എടുക്കാൻ` / `കുടയെടുക്കാൻ`), *other script* (a wrong word in a script the reference never uses: Malayalam written in Cyrillic or Tamil letters, Hindi in Urdu script, romanized words missing from the word list; usually a wrong language guess) or *wrong* (a different, missing or extra word). The buckets add up to the WER numerator. Wrong words are also split into English and Indian-language words, judged by how the word is written.
 - **Language tags** group the scores: `hi`, `ml`, `en`, and `hi-en` or `ml-en` for code-switched speech.
 - Recordings (`data/clips/`) and cached transcripts (`results/`) are personal voice data and are git-ignored; `data/manifest.jsonl` holds the references.
 
