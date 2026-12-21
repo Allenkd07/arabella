@@ -60,8 +60,8 @@ def test_live_websocket_streams_transcript(client):
         assert ws.receive_json() == {"type": "ready"}
         ws.send_bytes(b"\x00\x00" * 1600)
         ws.send_json({"type": "stop"})
-        assert ws.receive_json() == {"type": "interim", "text": "namaste", "language": "hi-IN"}
-        assert ws.receive_json() == {"type": "final", "text": "namaste world 0", "language": "hi-IN"}
+        assert ws.receive_json() == {"type": "interim", "text": "namaste", "language": "hi-IN", "engine": None}
+        assert ws.receive_json() == {"type": "final", "text": "namaste world 0", "language": "hi-IN", "engine": None}
         assert ws.receive_json() == {"type": "done"}
 
 

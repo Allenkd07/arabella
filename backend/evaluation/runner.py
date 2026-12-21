@@ -35,6 +35,7 @@ MAX_FAILURES_IN_A_ROW = 2
 class Segment:
     text: str
     language: str | None
+    engine: str | None = None  # set by the router; None for a single engine and in older transcripts
 
 
 @dataclass(frozen=True)
@@ -120,7 +121,7 @@ async def transcribe(
 
 def _record(event: TranscriptEvent, finals: list[Segment]) -> None:
     if event.type == "final" and event.text.strip():
-        finals.append(Segment(text=event.text.strip(), language=event.language))
+        finals.append(Segment(text=event.text.strip(), language=event.language, engine=event.engine))
 
 
 _LABEL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")

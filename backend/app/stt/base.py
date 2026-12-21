@@ -16,6 +16,7 @@ class TranscriptEvent:
     type: Literal["interim", "final"]
     text: str
     language: str | None = None  # BCP-47 code detected by the provider, if it reports one
+    engine: str | None = None  # engine that produced it, set when STT_PROVIDER=router
 
 
 class SpeechToTextError(Exception):

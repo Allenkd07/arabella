@@ -276,7 +276,7 @@ def test_live_route_waits_for_an_engine_that_ends_the_session_itself(client, mon
         assert ws.receive_json() == {"type": "ready"}
         ws.send_bytes(_tone(1))
         ws.send_json({"type": "stop"})
-        assert ws.receive_json() == {"type": "final", "text": "hello", "language": "en-IN"}
+        assert ws.receive_json() == {"type": "final", "text": "hello", "language": "en-IN", "engine": None}
         assert ws.receive_json() == {"type": "done"}
 
 

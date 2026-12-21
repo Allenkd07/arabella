@@ -204,6 +204,7 @@ If Gemini fails at any point (quota, outage), the server sends a user-safe `erro
 | client → server | *binary frame* | ~100 ms of PCM16 audio, 16 kHz mono |
 | server → client | `{"type":"interim","text":"…","language":"hi-IN"}` | Partial text that may still change |
 | server → client | `{"type":"final","text":"…","language":"hi-IN"}` | A finished speech segment |
+| | `"engine":"sarvam"` on both | With `STT_PROVIDER=router`, the engine that produced the text; `null` otherwise |
 | client → server | `{"type":"stop"}` | No more audio. The server forwards the remaining text and ends once Gemini goes quiet: 1.5 s after the last final segment, 3 s if a segment is still open, 10 s at most |
 | server → client | `{"type":"done"}` | Session finished; socket closes normally |
 | server → client | `{"type":"error","message":"…"}` | Always a user-safe message. Closes with **1008** if a rate limit rejected the session, **1011** otherwise |
@@ -252,6 +253,7 @@ The frontend has **no runtime dependencies beyond React and React Router**. Mic 
 │   │   │   ├── base.py              # provider interface (Strategy), TranscriptEvent, SpeechToTextError
 │   │   │   ├── factory.py           # picks the provider from STT_PROVIDER, adds TRANSCRIPT_SCRIPT clean-up
 │   │   │   ├── postprocessed.py     # decorator applying the clean-up to every event
+│   │   │   ├── router.py            # STT_ROUTES: engine per language, fallback to the next engine on failure
 │   │   │   ├── gemini_live.py       # Gemini Live adapter (streaming) + error mapping
 │   │   │   ├── buffered.py          # base for whole-recording engines: buffers audio, cuts parts at quiet moments
 │   │   │   ├── sarvam.py            # Sarvam REST adapter, one request per part of ≤25 s
@@ -336,7 +338,8 @@ All environment-specific settings come from environment variables, or from `back
 | Variable | Required | Example | Description |
 |---|---|---|---|
 | `DATABASE_URL` | yes | `postgresql+psycopg://postgres:<password>@localhost:5433/speech_to_text` | Render's `postgres://` URLs are converted automatically |
-| `STT_PROVIDER` | yes | `gemini` | Speech-to-text engine (Strategy): `gemini` (Gemini Live, streaming), `sarvam` (Sarvam REST API) or `whisper` (local, free; `pip install -r requirements-whisper.txt`). Sarvam and Whisper send text in parts of up to 25/30 s, with no interim text |
+| `STT_PROVIDER` | yes | `gemini` | Speech-to-text engine (Strategy): `gemini` (Gemini Live, streaming), `sarvam` (Sarvam REST API), `whisper` (local, free; `pip install -r requirements-whisper.txt`) or `router` (see `STT_ROUTES`). Sarvam and Whisper send text in parts of up to 25/30 s, with no interim text |
+| `STT_ROUTES` | for `router` | `*=sarvam>gemini` | Engine per language, in order of preference: `hi=sarvam>gemini,ml=sarvam,*=sarvam>gemini`. A single `STT_LANGUAGES` hint picks its route; otherwise `*`. If an engine fails before sending any text, the next one takes over and gets the audio so far (up to 60 s); once text has been sent, a failure ends the session. Each message names the engine that produced it |
 | `GEMINI_API_KEY` | for `gemini` | — | Server-side only; never sent to the browser |
 | `GEMINI_MODEL` | no | `gemini-3.5-transcribe-live` | Live transcription model |
 | `STT_MODE` | no | `VERBATIM` | `VERBATIM` keeps every word; `SMART` removes fillers and formats |

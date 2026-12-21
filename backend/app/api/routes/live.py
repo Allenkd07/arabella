@@ -7,7 +7,8 @@ Client protocol:
     PENDING_IDLE_SEC if an interim is still open, and never later than FLUSH_TIMEOUT_SEC.
 Server messages (JSON):
   - {"type": "ready"}
-  - {"type": "interim" | "final", "text": "...", "language": "hi-IN" | null}
+  - {"type": "interim" | "final", "text": "...", "language": "hi-IN" | null, "engine": "sarvam" | null}
+    (engine is set when STT_PROVIDER=router: the engine that produced the text)
   - {"type": "error", "message": "..."}
   - {"type": "done"}
 Sessions are rate limited per browser, per IP, globally and per day; a rejected session gets an error and close code 1008.
@@ -58,7 +59,9 @@ class _Progress:
 
 async def _forward_transcripts(websocket: WebSocket, session: SpeechToTextSession, progress: _Progress) -> None:
     async for event in session.events():
-        await websocket.send_json({"type": event.type, "text": event.text, "language": event.language})
+        await websocket.send_json(
+            {"type": event.type, "text": event.text, "language": event.language, "engine": event.engine}
+        )
         progress.last_event_at = time.monotonic()
         progress.interim_pending = event.type == "interim"
         progress.changed.set()

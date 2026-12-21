@@ -168,7 +168,7 @@ def cmd_run(args: argparse.Namespace) -> None:
         try:
             # Raw output is cached; clean-up is scored offline with --clean.
             provider = build_engine(None if codes is None else list(codes))
-        except RuntimeError as exc:  # e.g. GEMINI_API_KEY is not set
+        except (RuntimeError, ValueError) as exc:  # e.g. GEMINI_API_KEY is not set, or a bad STT_ROUTES
             sys.exit(f"Can't start the provider: {exc}. Set it in backend/.env.")
         try:
             asyncio.run(

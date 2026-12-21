@@ -16,8 +16,11 @@ class Settings(BaseSettings):
 
     database_url: str
 
-    # "gemini" (Gemini Live, streaming), "sarvam" (Sarvam REST API) or "whisper" (local faster-whisper).
+    # "gemini" (Gemini Live, streaming), "sarvam" (Sarvam REST API), "whisper" (local faster-whisper) or "router"
+    # (picks an engine per language from STT_ROUTES and falls back to the next one on failure; app/stt/router.py).
     stt_provider: str
+    # Language -> engines in order of preference; "*" covers every other language and no hint.
+    stt_routes: str = "*=sarvam>gemini"
     # Checked when the selected provider starts, so a Sarvam-only setup needs no Gemini key and vice versa.
     gemini_api_key: str = ""
     gemini_model: str = "gemini-3.5-transcribe-live"
