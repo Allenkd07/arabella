@@ -161,7 +161,7 @@ flowchart TB
     end
 
     subgraph Server["FastAPI container"]
-        WS["/ws/transcribe<br/>WebSocket proxy + rate limiter"] --> Adapter["SpeechToTextProvider<br/>Gemini Live adapter"]
+        WS["/ws/transcribe<br/>WebSocket proxy + rate limiter"] --> Adapter["SpeechToTextProvider<br/>Gemini Live, Sarvam or Whisper, or a router"]
         REST["/api/transcriptions<br/>router → service → repository"]
     end
 
@@ -223,18 +223,20 @@ sequenceDiagram
     end
 ```
 
-If Gemini fails at any point (quota, outage), the server sends a user-safe `error` and closes with 1011. Text received before the failure is kept and saved.
+The diagrams show Gemini, the engine the live app tries first. It runs `STT_PROVIDER=router` with `STT_ROUTES=*=gemini>sarvam`: if Gemini fails before sending any text (quota, outage), Sarvam takes over and gets the audio so far. Sarvam scores better on unscripted speech, but it sends text only in finished parts of up to 25 s, so Gemini goes first where someone is watching the words appear.
+
+If an engine fails after text has been sent, or every engine in the route fails, the server sends a user-safe `error` and closes with 1011. Text received before the failure is kept and saved.
 
 ### WebSocket protocol — `/ws/transcribe`
 
 | Direction | Message | Meaning |
 |---|---|---|
-| server → client | `{"type":"ready"}` | Gemini session is open; the client sends its queued audio, then streams live |
+| server → client | `{"type":"ready"}` | The engine session is open; the client sends its queued audio, then streams live |
 | client → server | *binary frame* | ~100 ms of PCM16 audio, 16 kHz mono |
 | server → client | `{"type":"interim","text":"…","language":"hi-IN"}` | Partial text that may still change |
 | server → client | `{"type":"final","text":"…","language":"hi-IN"}` | A finished speech segment |
 | | `"engine":"sarvam"` on both | With `STT_PROVIDER=router`, the engine that produced the text; `null` otherwise |
-| client → server | `{"type":"stop"}` | No more audio. The server forwards the remaining text and ends once Gemini goes quiet: 1.5 s after the last final segment, 3 s if a segment is still open, 10 s at most |
+| client → server | `{"type":"stop"}` | No more audio. The server forwards the remaining text and ends once the engine goes quiet: 1.5 s after the last final segment, 3 s if a segment is still open, 10 s at most |
 | server → client | `{"type":"done"}` | Session finished; socket closes normally |
 | server → client | `{"type":"error","message":"…"}` | Always a user-safe message. Closes with **1008** if a rate limit rejected the session, **1011** otherwise |
 
@@ -472,7 +474,7 @@ Every query filters by `owner_id` and sorts by `created_at`, which is what the c
 - Records store only the token's **SHA-256 hash**, so a database leak doesn't expose usable cookies.
 - Every repository query is filtered by owner. Another owner's record ID returns **404, not 403**, so IDs reveal nothing.
 
-**API key protection.** The Gemini key lives only on the server. All audio is proxied, and the browser never talks to Google directly.
+**API key protection.** The Gemini and Sarvam keys live only on the server. All audio is proxied, and the browser never talks to either provider directly.
 
 **Rate limiting.** Live sessions use the speech-to-text quota, so they are limited:
 
@@ -557,7 +559,9 @@ python -m evaluation show hinglish-01 --clean mixed,numbers
 1. Push the repository to GitHub.
 2. Create a free Postgres database on [Neon](https://neon.tech) in the region of your Render service (Render's default is Oregon, AWS US West 2) and copy its **pooled** connection string. Any Postgres works; Render's own free database expires after 30 days.
 3. In Render: **New → Blueprint**, then select the repository. `render.yaml` creates **`arabella`**, a Docker web service (free plan) health-checked at `/api/health`.
-4. Enter **`DATABASE_URL`** (the connection string), **`GEMINI_API_KEY`** when prompted, and **`STT_DAILY_SESSION_LIMIT`** (about 80% of the model's requests-per-day limit, or leave it empty for no cap). The other settings are defined in `render.yaml`.
+4. Enter **`DATABASE_URL`** (the connection string), **`SARVAM_API_KEY`** and **`GEMINI_API_KEY`** when prompted (the Blueprint runs Gemini first, for live text, with Sarvam as fallback; both keys are needed), and **`STT_DAILY_SESSION_LIMIT`** (about 80% of the model's requests-per-day limit, or leave it empty for no cap). The other settings are defined in `render.yaml`.
+
+Render redeploys on every push to the connected branch, except pushes that only touch the paths under `buildFilter` in `render.yaml` (README, tests, evaluation harness, Pipecat service).
 
 On start, the container runs `alembic upgrade head` and then uvicorn on `$PORT` with `--proxy-headers`, so the app sees the real client IP and HTTPS scheme.
 
@@ -572,6 +576,7 @@ On start, the container runs `alembic upgrade head` and then uvicorn on `$PORT` 
 ### Cost controls
 
 - Use a Gemini API key whose usage you control. Lowering the API's **per-minute and per-day quotas** in Google Cloud is a hard cap; budgets only send alerts.
+- Sarvam bills per second of audio, and is used only when Gemini fails with the route above. A small prepaid balance is a hard cap.
 - The app caps concurrent and hourly sessions, and `STT_DAILY_SESSION_LIMIT` caps sessions per day below the provider's quota.
 
 ---

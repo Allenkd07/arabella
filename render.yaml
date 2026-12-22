@@ -6,13 +6,26 @@ services:
     runtime: docker
     plan: free
     healthCheckPath: /api/health
+    # A push that only touches these does not redeploy: none of them affects the running app.
+    buildFilter:
+      ignoredPaths:
+        - README.md
+        - backend/tests/**
+        - backend/evaluation/**
+        - backend/pipecat_arabella/**
     envVars:
       - key: DATABASE_URL
         sync: false
       - key: GEMINI_API_KEY
         sync: false
+      # Gemini first, because it shows text while the user speaks; Sarvam takes over if Gemini fails before sending
+      # any text. Both keys are needed.
       - key: STT_PROVIDER
-        value: gemini
+        value: router
+      - key: STT_ROUTES
+        value: "*=gemini>sarvam"
+      - key: SARVAM_API_KEY
+        sync: false
       - key: GEMINI_MODEL
         value: gemini-3.5-transcribe-live
       - key: STT_MODE
