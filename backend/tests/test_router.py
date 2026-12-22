@@ -86,6 +86,22 @@ def test_parse_routes_with_any_names_keeps_their_case():
     assert parse_routes("hi=Run-A>run_b,*=run.c", names=None) == {"hi": ["Run-A", "run_b"], "*": ["run.c"]}
 
 
+def test_the_previous_language_reaches_every_engine_through_router_and_clean_up():
+    from app.stt.postprocessed import PostProcessedProvider
+
+    seen = []
+
+    class Remembers(ScriptedProvider):
+        def with_previous_language(self, language):
+            seen.append(language)
+            return self
+
+    wrapped = PostProcessedProvider(FallbackProvider([("sarvam", Remembers()), ("gemini", Remembers())]), str.upper)
+    assert isinstance(wrapped.with_previous_language("ml-IN"), PostProcessedProvider)
+    assert seen == ["ml-IN", "ml-IN"]
+    assert ScriptedProvider().with_previous_language("ml-IN") is not None  # engines without a use keep the default
+
+
 def test_route_key():
     routes = parse_routes("hi=sarvam,*=gemini")
     assert route_key(["hi-IN"], routes) == "hi"

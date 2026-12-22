@@ -213,6 +213,9 @@ class FallbackProvider(SpeechToTextProvider):
             raise ValueError("FallbackProvider needs at least one engine")
         self.chain = chain
 
+    def with_previous_language(self, language: str) -> "FallbackProvider":
+        return FallbackProvider([(name, engine.with_previous_language(language)) for name, engine in self.chain])
+
     @asynccontextmanager
     async def open_session(self) -> AsyncIterator[FallbackSession]:
         session = FallbackSession(self.chain)

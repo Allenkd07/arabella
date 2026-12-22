@@ -54,8 +54,14 @@ class TurnProvider(SpeechToTextProvider):
     def __init__(self, engine: str | None = "sarvam", fail_open: bool = False) -> None:
         self.sessions: list[TurnSession] = []
         self.closed = 0
+        self.previous_languages: list[str | None] = []  # per session opened
         self._engine = engine
         self._fail_open = fail_open
+        self._previous: str | None = None
+
+    def with_previous_language(self, language: str) -> "TurnProvider":
+        self._previous = language  # one object, so the test sees every session; a real engine returns a copy
+        return self
 
     @asynccontextmanager
     async def open_session(self) -> AsyncIterator[TurnSession]:
@@ -63,6 +69,7 @@ class TurnProvider(SpeechToTextProvider):
             raise SpeechToTextError("Transcription is unavailable right now.")
         session = TurnSession(self._engine)
         self.sessions.append(session)
+        self.previous_languages.append(self._previous)
         try:
             yield session
         finally:
@@ -108,6 +115,7 @@ def test_each_turn_is_one_session_with_pre_roll_and_names_its_engine():
     assert [t.text for t in turns] == ["25600 bytes", "9600 bytes"]
     assert turns[0].engines == ("sarvam",) and turns[0].audio_seconds == 0.8 and turns[0].seconds_after_speech is not None
     assert len(provider.sessions) == 2 and provider.closed == 2
+    assert provider.previous_languages == [None, "hi-IN"]  # the second turn starts from the first turn's language
     assert not any(isinstance(f, ErrorFrame) for f in up)
 
 

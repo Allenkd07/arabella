@@ -106,6 +106,23 @@ def test_auto_mode_detects_with_codemix_then_follows_the_detected_language():
     assert [e.text for e in events] == ["part 1", "part 2", "part 3", "part 4"]
 
 
+def test_a_previous_language_picks_the_first_parts_mode_but_the_language_is_still_detected():
+    fake = FakeSarvam(_replies_in("hi-IN"))
+    asyncio.run(transcribe(auto_provider(fake).with_previous_language("ml-IN"), _tone(30)))
+    modes = [r["form"]["mode"] for r in fake.requests]
+    assert modes == ["transcribe", "codemix"]  # then follows the detected language, as in any session
+    assert all(r["form"]["language_code"] == "unknown" for r in fake.requests)  # a soft hint, not a forced one
+
+
+def test_a_language_hint_beats_the_previous_language_and_the_original_is_unchanged():
+    fake = FakeSarvam(_replies_in("ml-IN"))
+    original = auto_provider(fake, language_codes=["hi-IN"])
+    asyncio.run(transcribe(original.with_previous_language("ml-IN"), _tone(1)))
+    asyncio.run(transcribe(auto_provider(fake), _tone(1)))  # no hint and no previous language: codemix
+    assert [r["form"]["mode"] for r in fake.requests] == ["codemix", "codemix"]
+    assert original._previous_language is None
+
+
 def test_auto_mode_switches_back_when_the_language_changes():
     fake = FakeSarvam(_replies_in("ml-IN", "hi-IN", "hi-IN"))
 

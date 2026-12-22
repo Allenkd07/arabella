@@ -7,12 +7,14 @@ Mode "auto" picks Sarvam's mode per language: codemix for Hindi and English, whi
 letters ("कल meeting है"), and transcribe for every other language, which keeps loanwords in that language's
 script (codemix would write "office-ൽ" in Malayalam). With one language hint the mode follows the hint. With
 automatic detection the first part is sent in codemix and later parts follow the language Sarvam detected in the
-latest part back, so a short session in another language may keep English words in Latin letters.
+latest part back, so a short session in another language may keep English words in Latin letters. A session opened
+with_previous_language (one per conversation turn) sends its first part in that language's mode instead.
 
 Docs: https://docs.sarvam.ai/api-reference-docs/speech-to-text/transcribe
 """
 
 import asyncio
+import copy
 import io
 import logging
 import wave
@@ -70,14 +72,18 @@ def to_user_error(exc: Exception) -> SpeechToTextError:
 
 
 class SarvamSession(BufferedSession):
-    def __init__(self, client: httpx.AsyncClient, *, api_key: str, model: str, mode: str, language_code: str) -> None:
+    def __init__(
+        self, client: httpx.AsyncClient, *, api_key: str, model: str, mode: str, language_code: str,
+        previous_language: str | None = None,
+    ) -> None:
         super().__init__(max_part_sec=MAX_PART_SEC, min_part_sec=MIN_PART_SEC)
         self._client = client
         self._headers = {"api-subscription-key": api_key}
         self._form = {"model": model, "language_code": language_code}
         self._mode = mode.lower()
         self._detects = self._mode == AUTO_MODE and language_code == "unknown"
-        self._language = language_code  # the hint, or the language detected in the latest part back
+        # The hint, or the language detected in the latest part back (before any: the speaker's previous one).
+        self._language = previous_language if self._detects and previous_language else language_code
         self._parts_started = 0
         self._first_part_back = asyncio.Event()
 
@@ -133,12 +139,19 @@ class SarvamProvider(SpeechToTextProvider):
         self._transport = transport
         # Sarvam takes one language or "unknown" (automatic detection, which also handles code-switching).
         self._language_code = language_codes[0] if len(language_codes) == 1 else "unknown"
+        self._previous_language: str | None = None
+
+    def with_previous_language(self, language: str) -> "SarvamProvider":
+        provider = copy.copy(self)
+        provider._previous_language = language
+        return provider
 
     @asynccontextmanager
     async def open_session(self) -> AsyncIterator[SarvamSession]:
         async with httpx.AsyncClient(timeout=REQUEST_TIMEOUT_SEC, transport=self._transport) as client:
             session = SarvamSession(
-                client, api_key=self._api_key, model=self._model, mode=self._mode, language_code=self._language_code
+                client, api_key=self._api_key, model=self._model, mode=self._mode, language_code=self._language_code,
+                previous_language=self._previous_language,
             )
             try:
                 yield session

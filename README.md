@@ -115,15 +115,18 @@ stt = ArabellaSTTService()  # put it after voice activity detection (VADProcesso
 ```
 
 - **One session per user turn:** it opens when voice activity detection hears speech (the 0.5 s before is sent too, so the first word is not cut) and ends when the user stops; silence between turns never reaches a paid engine.
+- **Each turn starts from the language heard last**, as a soft hint: the engine still detects the language, but Sarvam's `auto` mode sends the turn in that language's mode, so a Malayalam speaker's English loanwords stay in Malayalam script after their first turn (`office-ൽ` → `ഓഫീസിൽ`) instead of each short turn being treated as the start of a new conversation.
 - **Every transcript names its engine** in `frame.result` (`{"engine": "sarvam", "language": "hi-IN"}`), and the `on_turn_transcribed` event gives each turn's text, engine and how long after the end of speech its text arrived.
-- **Demo:** `pip install -r requirements-pipecat.txt`, then `python -m pipecat_arabella.demo evaluation/data/clips/hi-en-01.wav evaluation/data/clips/ml-01.wav` plays recordings as one speaker taking turns (or `--mic`, after `brew install portaudio && pip install "pipecat-ai[local]"`):
+- **Demo:** `pip install -r requirements-pipecat.txt`, then `python -m pipecat_arabella.demo evaluation/data/clips/ml-02.wav evaluation/data/clips/ml-01.wav evaluation/data/clips/hi-en-01.wav` plays recordings as one speaker taking turns (or `--mic`, after `brew install portaudio && pip install "pipecat-ai[local]"`):
 
   ```
   Speech-to-text: STT_PROVIDER=router, STT_ROUTES=*=sarvam>gemini
-  turn 1  engine sarvam   language hi-IN  text  1.0 s after speech  (4.1 s audio)
-    तो meeting है at 5 pm please सब लोग time पे आना।
+  turn 1  engine sarvam   language ml-IN  text  1.0 s after speech  (4.0 s audio)
+    ഇന്ന് നല്ല മഴയുണ്ട്. കുടയെടുക്കാൻ മറക്കരുത്.
   turn 2  engine sarvam   language ml-IN  text  0.9 s after speech  (3.4 s audio)
-    ഞാൻ നാളെ office-ൽ വരില്ല.
+    ഞാൻ നാളെ ഓഫീസിൽ വരില്ല.
+  turn 3  engine sarvam   language hi-IN  text  0.9 s after speech  (4.4 s audio)
+    कल meeting है at 5 pm, please सब लोग time पे आना।
   ```
   With Gemini given a bad key and routed first (`*=gemini>sarvam`), Gemini fails to connect and Sarvam takes the turn without losing any audio.
 

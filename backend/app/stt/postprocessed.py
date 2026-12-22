@@ -44,6 +44,9 @@ class PostProcessedProvider(SpeechToTextProvider):
         self._inner = inner
         self._transform = transform
 
+    def with_previous_language(self, language: str) -> "PostProcessedProvider":
+        return PostProcessedProvider(self._inner.with_previous_language(language), self._transform)
+
     @asynccontextmanager
     async def open_session(self) -> AsyncIterator[PostProcessedSession]:
         async with self._inner.open_session() as session:

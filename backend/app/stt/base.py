@@ -51,3 +51,10 @@ class SpeechToTextSession(ABC):
 class SpeechToTextProvider(ABC):
     @abstractmethod
     def open_session(self) -> AbstractAsyncContextManager[SpeechToTextSession]: ...
+
+    def with_previous_language(self, language: str) -> "SpeechToTextProvider":
+        """This provider for a new session of a speaker last heard in language (a code the engine detected, e.g.
+        ml-IN), as when each turn of a conversation is its own session. A soft hint: an engine may let it shape its
+        first guess (Sarvam's auto mode picks the first part's mode from it) but still detects the language, since
+        the speaker may switch. Default: the provider unchanged."""
+        return self

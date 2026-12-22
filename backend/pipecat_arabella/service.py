@@ -5,7 +5,9 @@ Needs voice activity detection upstream (VADProcessor, or a transport with a vad
 Arabella session, opened when the user starts speaking and ended when they stop, so silence between turns never
 reaches a paid engine. The last PRE_ROLL_SEC of audio before speech is detected is sent first, so the start of the
 first word is not cut. After a turn ends the engine's remaining text is awaited as in the live route (app/stt/settle.py)
-while the next turn may already start in a new session.
+while the next turn may already start in a new session. Each session is opened with the language last detected in the
+conversation as a soft hint (SpeechToTextProvider.with_previous_language), so a Malayalam speaker's later turns are
+not transcribed as if each were the first words of a new conversation.
 
 Transcripts carry {"engine": ..., "language": ...} in their result; after each turn the "on_turn_transcribed" event
 handler gets a TurnResult with the engine, the text and how long after the end of speech the last text arrived.
@@ -83,6 +85,7 @@ class ArabellaSTTService(STTService):
         self._pre_roll: deque[bytes] = deque()
         self._pre_roll_bytes = 0
         self._turn: _Turn | None = None
+        self._last_language: str | None = None  # last language an engine detected in this conversation
         self._last_ended: _Turn | None = None  # the turn whose end the pipeline is waiting to see finalized
         self._closing: set[asyncio.Task] = set()
         self._register_event_handler("on_turn_transcribed")
@@ -134,7 +137,8 @@ class ArabellaSTTService(STTService):
             await self._end_turn(time.time())
         stack = AsyncExitStack()
         try:
-            session = await stack.enter_async_context(self._provider.open_session())
+            provider = self._provider.with_previous_language(self._last_language) if self._last_language else self._provider
+            session = await stack.enter_async_context(provider.open_session())
         except Exception as exc:
             await self._report(exc)
             await stack.aclose()
@@ -166,6 +170,8 @@ class ArabellaSTTService(STTService):
             if event.engine and event.engine not in turn.engines:
                 turn.engines.append(event.engine)
             turn.language = event.language or turn.language
+            if event.language and event.language.lower() != "unknown":
+                self._last_language = event.language
             if event.type == "final":
                 turn.finals.append(event.text)
                 turn.last_final_at = time.time()
