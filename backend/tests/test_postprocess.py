@@ -109,6 +109,17 @@ def test_pipeline_runs_steps_in_a_fixed_order():
         ("साढे चार बजे, सा\u0922\u093cे पांच बजे, डे\u095d बजे", "4:30 बजे, 5:30 बजे, 1:30 बजे"),  # nukta written 3 ways
         ("पांच बजे पांच रुपये बारह लोग एक सौ बीस", "5 बजे 5 रुपये 12 लोग 120"),
         ("two twenty rupees", "2 20 rupees"),  # not a time before a non-time unit
+        # दो after a number is "give" when it ends a sentence that names who receives.
+        ("मुझे दो हजार दो", "मुझे 2000 दो"),
+        ("राम को पांच सौ दो। फिर आना", "राम को 500 दो। फिर आना"),
+        ("उसे दस दो ना", "उसे 10 दो ना"),
+        ("मुझे दो हजार दो सौ दो", "मुझे 2200 दो"),
+        # Otherwise it is part of the number: no recipient, more words after it, or a label before the number.
+        ("दो हजार दो", "2002"),
+        ("कमरा तीन सौ दो।", "कमरा 302।"),
+        ("मुझे दो हजार दो में नौकरी मिली", "मुझे 2002 में नौकरी मिली"),
+        ("उसे कमरा नंबर तीन सौ दो", "उसे कमरा नंबर 302"),
+        ("मुझे बताया। साल दो हजार दो", "मुझे बताया। साल 2002"),
     ],
 )
 def test_normalize_numbers(raw, clean):
@@ -124,7 +135,7 @@ def test_normalize_numbers(raw, clean):
         "the one I like", "two of us came", "five a month", "hundred people", "a thousand", "वो पी गया",
         "rock and roll",
         # A lone एक / दो is "a" / "give"; two small numbers together mean "a few"; सौ alone is left as written.
-        "एक लड़का आया", "पानी दो", "दो चार दिन", "five-six people", "सौ रुपये",
+        "एक लड़का आया", "पानी दो", "मुझे एक दो", "दो चार दिन", "five-six people", "सौ रुपये",
     ],
 )
 def test_normalize_numbers_leaves_other_text_alone(text):

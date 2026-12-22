@@ -14,6 +14,9 @@ Number words (English, and Hindi in Devanagari) become digits only where they ar
 or more number words, one word from ten up, or zero to nine right before a unit ("five pm", "तीन बजे"). So
 "the one I like", "two of us", "एक लड़का" (a boy) and "पानी दो" (give water) stay words. Hindi fractions of an
 hour (साढ़े, सवा, पौने, डेढ़, ढाई) are read only before बजे.
+
+दो is both "two" and "give". After a number it is read as "give" only when it ends a sentence that names who
+receives ("मुझे दो हजार दो" -> "मुझे 2000 दो"); otherwise it is part of the number ("दो हजार दो में" -> "2002 में").
 """
 
 import re
@@ -96,8 +99,17 @@ _UNIT_AFTER = re.compile(
     + r")(?![\w'ऀ-ॿ]))",
     re.IGNORECASE,
 )
+_GIVE = "दो"
+_RECIPIENTS = {"मुझे", "मुझको", "हमें", "हमको", "उसे", "उसको", "उन्हें", "उनको", "इसे", "इसको", "इन्हें", "इनको", "को"}
+# Right before a number these make it a name or a year, which may end in two: कमरा नंबर तीन सौ दो, सन दो हजार दो.
+_NUMBER_LABELS = {"नंबर", "नम्बर", "number", "कमरा", "रूम", "room", "धारा", "सन", "सन्", "साल", "वर्ष"}
+_SENTENCE_END = re.compile(r"\s*(?:(?:ना|न|जी|प्लीज़?|please)\s*)?(?:[।.!?,]|$)", re.IGNORECASE)
 _WORD = re.compile(r"[A-Za-z]+(?:'[A-Za-z]+)?|[ऀ-ॣ०-ॿ]+")
 _JOIN = re.compile(r"[ \t]*-?[ \t]*")  # what may separate words of one number: spaces or a hyphen
+
+
+_RECIPIENT_KEYS = {_key(w) for w in _RECIPIENTS}
+_LABEL_KEYS = {_key(w) for w in _NUMBER_LABELS}
 
 
 class _Number:
@@ -137,6 +149,11 @@ class _Number:
             self.words.append(word)
         return ok
 
+    def drop_two(self) -> None:
+        """Takes back a final दो that turned out to be the verb."""
+        self.words.pop()
+        self.current -= 2
+
     @property
     def value(self) -> int:
         return self.total + self.current
@@ -161,6 +178,15 @@ def _render(numbers: list[_Number], unit: str | None, hyphenated: bool = False) 
     if len(numbers) == 2 and all(len(n.words) == 1 and n.value < 10 for n in numbers):
         return None  # "दो चार दिन", "एक दो बार": a few, not two numbers
     return [str(n.value) for n in numbers]
+
+
+def _ends_in_give(text: str, words: list[re.Match[str]], start: int, end: int) -> bool:
+    """Whether the last word of the number run words[start:end] is the verb दो, "give" (see the module docstring)."""
+    if end - start < 2 or words[end - 1].group() != _GIVE or not _SENTENCE_END.match(text, words[end - 1].end()):
+        return False
+    sentence_start = max(text.rfind(mark, 0, words[start].start()) for mark in "।.!?") + 1
+    before = [_key(w.group()) for w in words[:start] if w.start() >= sentence_start]
+    return bool(_RECIPIENT_KEYS.intersection(before)) and before[-1] not in _LABEL_KEYS
 
 
 def number_words_to_digits(text: str) -> str:
@@ -200,6 +226,12 @@ def number_words_to_digits(text: str) -> str:
         if end == start:  # "hundred" or a scale word on its own
             i += 1
             continue
+        if _ends_in_give(text, words, start, end):
+            end -= 1
+            numbers[-1].drop_two()
+            if not numbers[-1].words:
+                numbers.pop()
+                boundaries.pop()
         after = _UNIT_AFTER.match(text, words[end - 1].end())
         unit = None if after is None else "am/pm" if after.group("time") else after.group("unit").lower()
         hyphenated = any("-" in text[words[b - 1].end() : words[b].start()] for b in boundaries[1:])
