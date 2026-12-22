@@ -283,6 +283,52 @@ def test_a_clip_is_scored_against_its_closest_reference():
     assert report.overall.word_edits == 0
 
 
+def test_each_stretch_is_scored_against_the_closest_transcript_word_by_word():
+    from evaluation.report import best_reference
+
+    clip = Clip(
+        id="a", audio="a.wav", language="ml",
+        reference="അപ്പോൾ ഞങ്ങൾക്കൊരു ഓഡർ കൊണ്ടുത്തരണം ഇല്ലെങ്കിൽ പോകും",
+        alternatives=("അപ്പോ ഞങ്ങക്കൊരു ഓഡർ കൊണ്ട് തരണം ഇല്ലെങ്കി പോകും",),
+    )
+    # Follows the reference in its first word and the verbatim alternative everywhere else.
+    hypothesis = "അപ്പോൾ ഞങ്ങക്കൊരു ഓഡർ കൊണ്ട് തരണം ഇല്ലെങ്കി പോകും"
+    assert count_errors(clip.reference, hypothesis).word_edits == 4
+    assert count_errors(clip.alternatives[0], hypothesis).word_edits == 1
+    assert best_reference(clip, hypothesis) == hypothesis  # the mix: no edits
+    assert score("run", [clip], {"a": _transcript("a", hypothesis)}, {"a": ""}).overall.word_edits == 0
+    # A whole transcript is used as written when it is the closest; the reference wins ties.
+    assert best_reference(clip, clip.alternatives[0] + ".") == clip.alternatives[0]
+    assert best_reference(clip, "പോകും") == clip.reference
+
+
+def test_a_differing_stretch_stays_whole_and_insertions_join_a_slot():
+    from evaluation.lattice import cheapest_path, lattice
+
+    slots = lattice("a bc d".split(), ["a b c d".split(), "a bc d e".split()])
+    assert slots == [[("a",)], [("bc",), ("b", "c")], [("d",), ("d", "e")]]
+    # Half of a split word plus the joined word is not a correct transcript.
+    assert cheapest_path(["a bc d", "a b c d"], "a bc c d") == ["a", "bc", "d"]
+    # Neighbouring swaps of spelling variants are separate slots; swaps of unrelated words stay together.
+    assert lattice("അപ്പോൾ ഞങ്ങൾക്കൊരു ഓഡർ".split(), ["അപ്പോ ഞങ്ങക്കൊരു ഓഡർ".split()]) == [
+        [("അപ്പോൾ",), ("അപ്പോ",)], [("ഞങ്ങൾക്കൊരു",), ("ഞങ്ങക്കൊരു",)], [("ഓഡർ",)]
+    ]
+    assert lattice("a b c".split(), ["x y c".split()]) == [[("a", "b"), ("x", "y")], [("c",)]]
+    # A split next to a swap stays one slot, however the alignment pairs the words (IndicVoices iv-ml-03).
+    reference, verbatim = "ഓഡർ കൊണ്ടുത്തരണം ഇല്ലെങ്കിൽ നിങ്ങളിത്", "ഓഡർ കൊണ്ട് തരണം ഇല്ലെങ്കി നിങ്ങളിത്"
+    assert lattice(reference.split(), [verbatim.split()])[1] == [
+        ("കൊണ്ടുത്തരണം", "ഇല്ലെങ്കിൽ"), ("കൊണ്ട്", "തരണം", "ഇല്ലെങ്കി")
+    ]
+    hypothesis = "ഓഡർ കൊണ്ട് തരണം ഇല്ലെങ്കിൽ നിങ്ങളിത്"
+    assert " ".join(cheapest_path([reference, verbatim], hypothesis)) in (reference, verbatim)
+    # A split early and a join later: plain alignment would pair every word with its neighbour.
+    reference, verbatim = "ഓഡർ കൊണ്ടുത്തരണം ഇല്ലെങ്കിൽ നിങ്ങളിത് റീഫണ്ട് ചെയ്യണം", "ഓഡർ കൊണ്ട് തരണം ഇല്ലെങ്കി നിങ്ങളിത് റീഫണ്ടീയ്യണം"
+    assert [len(slot[0]) for slot in lattice(reference.split(), [verbatim.split()])] == [1, 2, 1, 2]
+    assert lattice([], [["x"], []]) == [[(), ("x",)]]
+    assert cheapest_path(["", "x"], "x") == ["x"]
+    assert lattice("a b".split(), ["z a b".split()]) == [[("a",), ("z", "a")], [("b",)]]  # leading insertion
+
+
 def test_speed_cost_uses_scored_clips_fast_runs_and_prices():
     from dataclasses import replace
 

@@ -266,7 +266,12 @@ def cmd_show(args: argparse.Namespace) -> None:
         for name, shown in [(label, transcript)] + [(f"{label} +{c}", _postprocessed(transcript, c)) for c in args.clean]:
             reference = best_reference(clip, shown.delivered)
             counts = count_errors(reference, shown.delivered)
-            against = "" if reference == clip.reference else "  (scored against the alternative)"
+            if reference == clip.reference:
+                against = ""
+            elif reference in clip.alternatives:
+                against = "  (scored against the alternative)"
+            else:
+                against = f"  (scored word by word against the reference and its alternatives)\n    against   : {reference}"
             print(f"  {name}: WER {counts.wer:.1%}  CER {counts.cer:.1%}{against}\n    hypothesis: {normalize(shown.delivered)}")
             why, errors = explain(reference, shown.delivered)
             if why.edits:

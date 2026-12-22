@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 
 from evaluation.breakdown import Breakdown, breakdown
 from evaluation.dataset import Clip
+from evaluation.lattice import best_reference_text
 from evaluation.metrics import ErrorCounts, count_errors
 from evaluation.runner import Transcript
 
@@ -23,12 +24,9 @@ class Report:
 
 
 def best_reference(clip: Clip, hypothesis: str) -> str:
-    """The clip's reference or alternative transcript the hypothesis is closest to (fewest word edits, then
-    character edits); the reference itself on a tie."""
-    def cost(reference: str) -> tuple[int, int]:
-        counts = count_errors(reference, hypothesis)
-        return counts.word_edits, counts.char_edits
-    return min(clip.references, key=cost)
+    """What the hypothesis is scored against: the clip's reference, an alternative, or the cheapest word-by-word
+    mix of them (evaluation/lattice.py); the reference itself on a tie."""
+    return best_reference_text(clip.references, hypothesis)
 
 
 def score(

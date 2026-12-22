@@ -75,19 +75,19 @@ The routing lesson: hints and engines must be chosen per language. Give Whisper 
 
 Two public datasets, imported with `import`. Their references follow their own conventions, not Arabella's, so compare engines with each other rather than reading the numbers as absolute quality.
 
-**[IndicVoices](https://huggingface.co/datasets/ai4bharat/IndicVoices)** (AI4Bharat, CC BY 4.0): 15 Hindi and 15 Malayalam clips of unscripted speech from different districts, 4.3 minutes, with their verbatim transcripts as `alternatives`.
+**[IndicVoices](https://huggingface.co/datasets/ai4bharat/IndicVoices)** (AI4Bharat, CC BY 4.0): 15 Hindi and 15 Malayalam clips of unscripted speech from different districts, 4.3 minutes, with their verbatim transcripts as `alternatives` (scored word by word: each stretch against whichever of the two transcripts is closer).
 
 | | Gemini Live | Sarvam saaras:v4 | Whisper large-v3 |
 |---|---|---|---|
-| Hindi WER | 25.1% | **20.9%** | 37.9% (1 clip hung) |
-| Malayalam WER | 37.3% | **28.7%** | 115.4% |
-| **overall WER** | 30.4% | **24.3%** | 74.4% |
-| words really wrong (Hindi / Malayalam) | 15.5% / 30.9% | **11.1% / 25.9%** | 22.7% / 269 of 285 errors in the wrong script |
+| Hindi WER | 24.5% | **20.6%** | 37.5% (1 clip hung) |
+| Malayalam WER | 35.3% | **26.7%** | 115.4% |
+| **overall WER** | 29.2% | **23.3%** | 74.2% |
+| words really wrong (Hindi / Malayalam) | 15.3% / 29.3% | **11.4% / 24.3%** | 22.6% / 269 of 285 errors in the wrong script |
 | processing per audio min | 33 s | 4 s | 172 s |
 | cost of the run | quota | ₹2.09 | 0 |
 
 - **Sarvam is the best engine on natural speech**, and the fastest. Gemini also left 3 of 30 clips with text it never finalized.
-- **The references' conventions matter.** IndicVoices writes numbers as words (`तीन हजार चार सौ बारह`) where engines write digits, and English words in Devanagari. The breakdown counts the first as *number* errors (25 of Gemini's 81 Hindi edits), and `TRANSCRIPT_SCRIPT=mixed` makes Hindi WER *worse* here (Sarvam 20.9% → 23.1%), because it writes English words in Latin letters. Write your own references in the convention your app outputs.
+- **The references' conventions matter.** IndicVoices writes numbers as words (`तीन हजार चार सौ बारह`) where engines write digits, and English words in Devanagari. The breakdown counts the first as *number* errors (25 of Gemini's 79 Hindi edits), and `TRANSCRIPT_SCRIPT=mixed` makes Hindi WER *worse* here (Sarvam 20.6% → 22.8%), because it writes English words in Latin letters. Write your own references in the convention your app outputs.
 
 **[MUCS 2021 Hindi-English](https://www.openslr.org/104/)** (OpenSLR 104, CC BY-SA 4.0): 11 code-mixed clips of 15–25 s from software tutorials, 3.3 minutes.
 
@@ -533,8 +533,8 @@ python -m evaluation show hinglish-01 --clean mixed,numbers
 ```
 
 - **Comparing engines:** set `STT_PROVIDER` (and its key) in `backend/.env`, then `run`; each engine's transcripts are cached under its own label (e.g. `sarvam-saaras-v4-transcribe`), and `score` puts every cached label side by side.
-- **Simulating the router:** `--route` builds a run from cached ones the way `STT_ROUTES` would: each clip takes the first run in its language's route that has a transcript of it (a run without one stands for an engine that failed on that clip, so the next takes over). Code-switched tags such as `hi-en` carry no single-language hint, so they take the `*` route, as in the live app. Each clip is priced by the run it came from. On the public clip sets no table beat Sarvam alone: sending Hindi or Malayalam to Gemini raised IndicVoices WER from 24.3% to 26.7% / 28.0%, so routing earns its keep as fallback (`*=sarvam>gemini`), not accuracy.
-- **Your own audio:** `import` adds a folder of recordings to a separate workspace; pass the same `--data` to `run`, `score` and `show`. The folder holds either `transcripts.csv` / `transcripts.tsv` (header row: `file`, `reference`, optional `language` and `alternatives`; `transcript`/`text`, `audio`/`path` and `verbatim` also work) or a `.txt` transcript next to each recording (language from `--lang`). `alternatives` holds other correct transcripts separated by `|`, such as a verbatim transcript beside a normalized one; each clip is scored against whichever of its transcripts the engine's text is closest to. Clip ids come from file names. Problems are listed per file and the rest are imported; running the same import again skips clips already imported.
+- **Simulating the router:** `--route` builds a run from cached ones the way `STT_ROUTES` would: each clip takes the first run in its language's route that has a transcript of it (a run without one stands for an engine that failed on that clip, so the next takes over). Code-switched tags such as `hi-en` carry no single-language hint, so they take the `*` route, as in the live app. Each clip is priced by the run it came from. On the public clip sets no table beat Sarvam alone: sending Hindi or Malayalam to Gemini raised IndicVoices WER from 23.3% to 25.4% / 27.0%, so routing earns its keep as fallback (`*=sarvam>gemini`), not accuracy.
+- **Your own audio:** `import` adds a folder of recordings to a separate workspace; pass the same `--data` to `run`, `score` and `show`. The folder holds either `transcripts.csv` / `transcripts.tsv` (header row: `file`, `reference`, optional `language` and `alternatives`; `transcript`/`text`, `audio`/`path` and `verbatim` also work) or a `.txt` transcript next to each recording (language from `--lang`). `alternatives` holds other correct transcripts separated by `|`, such as a verbatim transcript beside a normalized one. They are scored word by word: each transcript is aligned with the reference, and each stretch where they differ is scored against whichever version the engine's text is closer to, so an engine that follows the verbatim transcript in one sentence and the normalized one in the next is not penalized for either. A stretch where the word count differs (a split or joined word, an extra word, as in `കൊണ്ടുത്തരണം` / `കൊണ്ട് തരണം`) is kept whole, so halves of two versions never combine; `show` prints the mixed transcript a clip was scored against. On IndicVoices this lowered WER by 1–2 points (Sarvam Malayalam 28.7% → 26.7%). Clip ids come from file names. Problems are listed per file and the rest are imported; running the same import again skips clips already imported.
 
   ```bash
   python -m evaluation import ~/calls --data ~/calls-eval --lang hi-en
