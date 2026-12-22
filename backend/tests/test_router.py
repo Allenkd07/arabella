@@ -82,6 +82,10 @@ def test_parse_routes():
             parse_routes(bad)
 
 
+def test_parse_routes_with_any_names_keeps_their_case():
+    assert parse_routes("hi=Run-A>run_b,*=run.c", names=None) == {"hi": ["Run-A", "run_b"], "*": ["run.c"]}
+
+
 def test_route_key():
     routes = parse_routes("hi=sarvam,*=gemini")
     assert route_key(["hi-IN"], routes) == "hi"

@@ -140,6 +140,7 @@ def load_result(label: str, clip_id: str, results_dir: Path = RESULTS_DIR) -> Tr
         return None
     data = json.loads(path.read_text(encoding="utf-8"))
     data["segments"] = [Segment(**s) for s in data["segments"]]
+    data["label"] = label  # the run it is stored under, which prices it, even if its folder was renamed
     return Transcript(**data)
 
 

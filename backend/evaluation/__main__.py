@@ -4,6 +4,7 @@
   python -m evaluation run                      # transcribe new clips with the configured provider (uses quota)
   python -m evaluation score [LABEL ...]        # score cached transcripts; no quota
   python -m evaluation score --breakdown        # also: format errors vs wrong words, English vs Indian words
+  python -m evaluation score --route 'hi=RUN_A>RUN_B,*=RUN_C'   # simulate the router from cached runs; no quota
   python -m evaluation show CLIP_ID [LABEL]     # reference vs hypothesis for one clip
 
 Your own audio: import a folder into a workspace of its own, then pass the same --data to every command.
@@ -22,6 +23,7 @@ from pathlib import Path
 
 from app.postprocess import pipeline
 from app.stt.base import SAMPLE_RATE, SpeechToTextError
+from evaluation import routing
 from evaluation.breakdown import explain
 from evaluation.dataset import DATA_DIR, MANIFEST, add_clip, audio_hash, load_manifest, read_pcm
 from evaluation.importer import import_folder
@@ -202,18 +204,46 @@ def cmd_score(args: argparse.Namespace) -> None:
     durations = {clip_id: seconds for clip_id, (_, seconds) in info.items()}
     prices = {**PRICES_INR_PER_MIN, **dict(args.price)}
     reports, costs = [], []
-    for label in _labels(args.labels, workspace):
-        transcripts = {c.id: t for c in clips if (t := load_result(label, c.id, workspace.results_dir))}
+    runs = [(label, {c.id: t for c in clips if (t := load_result(label, c.id, workspace.results_dir))})
+            for label in (_labels(args.labels, workspace) if args.labels or not args.route else [])]
+    legend = []
+    for number, routes in enumerate(args.route, 1):
+        label = f"route-{number}"
+        routed = _simulate_route(routes, clips, hashes, workspace)
+        runs.append((label, routed.transcripts))
+        legend.append(f"{label}: " + ", ".join(f"{lang}={'>'.join(chain)}" for lang, chain in routes.items()))
+        legend.append("  clips from " + (", ".join(f"{run} {n}" for run, n in routed.used.items()) or "no run"))
+        if routed.fallbacks:
+            legend.append(f"  fell back (no usable transcript from the first run) on: {', '.join(routed.fallbacks)}")
+    for label, transcripts in runs:
         reports.append(score(label, clips, transcripts, hashes))
         costs.append(speed_cost(reports[-1], transcripts, durations, prices))
         for clean in args.clean:
             processed = {clip_id: _postprocessed(t, clean) for clip_id, t in transcripts.items()}
             reports.append(score(f"{label} +{clean}", clips, processed, hashes))
+    if legend:
+        print("\n".join(legend) + "\n")
     print(render(reports, clips))
     print("\n" + render_speed_cost(costs))
     if args.breakdown:
         for report in reports:
             print("\n" + render_breakdown(report, clips))
+
+
+def _route_spec(value: str) -> dict[str, list[str]]:
+    try:
+        return routing.parse(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(str(exc)) from None
+
+
+def _simulate_route(routes, clips, hashes, workspace: Workspace) -> routing.Routed:
+    known = set(_labels([], workspace))
+    if unknown := sorted({label for chain in routes.values() for label in chain} - known):
+        raise ValueError(f"--route names run(s) with no cached transcripts: {', '.join(unknown)}; runs: {', '.join(sorted(known))}")
+    return routing.simulate(
+        routes, clips, hashes, lambda label, clip_id: load_result(label, clip_id, workspace.results_dir), clip_language_codes
+    )
 
 
 def cmd_show(args: argparse.Namespace) -> None:
@@ -301,6 +331,13 @@ def main() -> None:
     score_p.add_argument(
         "--price", action="append", default=[], type=_price, metavar="ENGINE=INR",
         help="₹ per audio minute for an engine (gemini, sarvam, whisper) or a full run label; repeatable",
+    )
+    score_p.add_argument(
+        "--route", action="append", default=[], type=_route_spec, metavar="TABLE",
+        help="also score a simulated router built from cached runs, e.g. "
+        "'hi=sarvam-saaras-v4-codemix>gemini-gemini-3.5-transcribe-live-verbatim,*=sarvam-saaras-v4-transcribe': "
+        "each clip takes the first run in its language's route with a transcript of it (no quota); repeatable. "
+        "With --route and no labels, only the routes are scored",
     )
     score_p.set_defaults(func=cmd_score)
 

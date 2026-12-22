@@ -293,10 +293,11 @@ def test_speed_cost_uses_scored_clips_fast_runs_and_prices():
         Clip(id="b", audio="clips/b.wav", language="en", reference="good morning"),
         Clip(id="c", audio="clips/c.wav", language="en", reference="not scored"),
     ]
-    a = replace(_transcript("a", "hello world"), seconds=15, realtime=False, finish_seconds=1.0)
-    b = replace(_transcript("b", "good evening"), seconds=40, realtime=True, finish_seconds=3.0)
+    label = "sarvam-saaras-v4-transcribe"
+    a = replace(_transcript("a", "hello world"), label=label, seconds=15, realtime=False, finish_seconds=1.0)
+    b = replace(_transcript("b", "good evening"), label=label, seconds=40, realtime=True, finish_seconds=3.0)
     transcripts = {"a": a, "b": b}
-    report = score("sarvam-saaras-v4-transcribe", clips, transcripts, {"a": "", "b": ""})
+    report = score(label, clips, transcripts, {"a": "", "b": ""})
     durations = {"a": 30.0, "b": 30.0, "c": 600.0}
     row = speed_cost(report, transcripts, durations, {"sarvam": 0.5})
     assert (row.clips, row.audio_seconds, row.fast_audio_seconds, row.fast_seconds) == (2, 60.0, 30.0, 15)
@@ -307,6 +308,41 @@ def test_speed_cost_uses_scored_clips_fast_runs_and_prices():
     # A full label beats the engine's price; an unknown engine has none.
     assert speed_cost(report, transcripts, durations, {"sarvam": 0.5, report.label: 0.1}).inr_per_min == 0.1
     assert speed_cost(report, transcripts, durations, {}).inr_total is None
+    # A routed report mixing runs: each clip is priced by the run it came from.
+    mixed = {"a": a, "b": replace(b, label="whisper-large-v3-int8")}
+    routed = score("route-1", clips, mixed, {"a": "", "b": ""})
+    assert speed_cost(routed, mixed, durations, {"sarvam": 0.5, "whisper": 0.0}).inr_per_min == 0.25
+    assert speed_cost(routed, mixed, durations, {"sarvam": 0.5}).inr_per_min is None  # whisper unpriced
+
+
+def test_route_simulation_takes_the_first_run_with_a_usable_transcript():
+    from dataclasses import replace
+
+    from evaluation.__main__ import clip_language_codes
+    from evaluation.routing import parse, simulate
+
+    clips = [
+        Clip(id="h", audio="h.wav", language="hi", reference="x"),
+        Clip(id="m", audio="m.wav", language="ml", reference="x"),
+        Clip(id="c", audio="c.wav", language="hi-en", reference="x"),
+        Clip(id="s", audio="s.wav", language="hi", reference="x"),
+    ]
+    cache = {
+        ("b", "h"): replace(_transcript("h", "from b"), label="b"),
+        ("a", "m"): replace(_transcript("m", "from a"), label="a"),
+        ("b", "m"): replace(_transcript("m", "from b"), label="b"),
+        ("c", "c"): replace(_transcript("c", "from c"), label="c"),
+        ("a", "s"): replace(_transcript("s", "old"), label="a", audio_sha256="old"),
+    }
+    routes = parse("hi=a>b, *=a>c")
+    routed = simulate(routes, clips, {c.id: "" for c in clips}, lambda label, clip_id: cache.get((label, clip_id)), clip_language_codes)
+    assert routed.transcripts["h"].hypothesis == "from b"  # a failed on it: falls back to b
+    assert routed.transcripts["m"].hypothesis == "from a"  # ml has no route of its own: "*"
+    assert routed.transcripts["c"].hypothesis == "from c"  # code-switched tag: no hint, "*"
+    assert "s" not in routed.transcripts  # a's transcript is of an older recording and b has none
+    assert routed.used == {"b": 1, "a": 1, "c": 1} and routed.fallbacks == ["h", "c"]
+    with pytest.raises(ValueError, match="--route"):
+        parse("hi=a")  # no default route
 
 
 def test_price_argument():

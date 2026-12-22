@@ -145,20 +145,28 @@ class SpeedCost:
 def speed_cost(
     report: Report, transcripts: dict[str, Transcript], durations: dict[str, float], prices: dict[str, float]
 ) -> SpeedCost:
-    """Speed and cost of the clips scored in report. prices: engine name or full label -> ₹ per minute."""
+    """Speed and cost of the clips scored in report. prices: engine name or full run label -> ₹ per minute.
+    Each clip is priced by the run it came from, so a routed report mixing runs gets their average price."""
     scored = [transcripts[clip_id] for clip_id in report.per_clip]
     fast = [t for t in scored if t.realtime is False]
-    engine = report.label.split("-")[0]
+    audio_seconds = sum(durations[t.clip_id] for t in scored)
+    clip_prices = [prices.get(t.label, prices.get(t.label.split("-")[0])) for t in scored]
+    if None in clip_prices:
+        inr_per_min = None
+    elif audio_seconds:
+        inr_per_min = sum(p * durations[t.clip_id] for p, t in zip(clip_prices, scored)) / audio_seconds
+    else:
+        inr_per_min = clip_prices[0] if clip_prices else None
     return SpeedCost(
         label=report.label,
         wer=report.overall.wer,
         clips=len(scored),
-        audio_seconds=sum(durations[t.clip_id] for t in scored),
+        audio_seconds=audio_seconds,
         fast_audio_seconds=sum(durations[t.clip_id] for t in fast),
         fast_seconds=sum(t.seconds for t in fast),
         # In --fast runs all audio arrives at once, so the delay is processing time, not what a live user waits.
         finish_delays=[t.finish_seconds for t in scored if t.realtime and t.finish_seconds is not None],
-        inr_per_min=prices.get(report.label, prices.get(engine)),
+        inr_per_min=inr_per_min,
     )
 
 

@@ -29,24 +29,26 @@ MAX_REPLAY_SEC = 60
 REPLAY_CHUNK_BYTES = SAMPLE_RATE * 2 // 10  # 100 ms, the size the browser sends
 
 
-def parse_routes(spec: str) -> dict[str, list[str]]:
-    """ "hi=sarvam>gemini, *=sarvam" -> {"hi": ["sarvam", "gemini"], "*": ["sarvam"]}. Raises ValueError."""
+def parse_routes(spec: str, names: tuple[str, ...] | None = ENGINES, setting: str = "STT_ROUTES") -> dict[str, list[str]]:
+    """ "hi=sarvam>gemini, *=sarvam" -> {"hi": ["sarvam", "gemini"], "*": ["sarvam"]}. Raises ValueError.
+    names: the engines allowed, or None for any name (the evaluation harness routes between run labels);
+    setting: what the error messages call the spec."""
     routes: dict[str, list[str]] = {}
     for entry in filter(None, (e.strip() for e in spec.split(","))):
         language, sep, chain = entry.partition("=")
         language = language.strip().lower()
-        engines = [e.strip().lower() for e in chain.split(">")]
+        engines = [e.strip() if names is None else e.strip().lower() for e in chain.split(">")]
         if not sep or not language or not all(engines):
-            raise ValueError(f"STT_ROUTES entry {entry!r} should look like hi=sarvam>gemini")
-        if unknown := [e for e in engines if e not in ENGINES]:
-            raise ValueError(f"STT_ROUTES names unknown engine(s) {', '.join(unknown)}; use {', '.join(ENGINES)}")
+            raise ValueError(f"{setting} entry {entry!r} should look like hi=sarvam>gemini")
+        if names is not None and (unknown := [e for e in engines if e not in names]):
+            raise ValueError(f"{setting} names unknown engine(s) {', '.join(unknown)}; use {', '.join(names)}")
         if len(set(engines)) != len(engines):
-            raise ValueError(f"STT_ROUTES entry {entry!r} names an engine twice")
+            raise ValueError(f"{setting} entry {entry!r} names an engine twice")
         if language in routes:
-            raise ValueError(f"STT_ROUTES has two routes for {language!r}")
+            raise ValueError(f"{setting} has two routes for {language!r}")
         routes[language] = engines
     if DEFAULT_ROUTE not in routes:
-        raise ValueError(f"STT_ROUTES needs a default route for other languages, e.g. *=sarvam (got {spec!r})")
+        raise ValueError(f"{setting} needs a default route for other languages, e.g. *=sarvam (got {spec!r})")
     return routes
 
 
