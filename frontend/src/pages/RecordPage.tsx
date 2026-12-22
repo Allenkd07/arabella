@@ -1,12 +1,13 @@
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import Icon from "../components/Icon";
+import VoiceRibbon from "../components/VoiceRibbon";
 import { useRecordingSession } from "../hooks/useRecordingSession";
 import { useSpeech } from "../hooks/useSpeech";
 import { formatDuration, languageName } from "../lib/language";
 
 const STATUS_LABEL = {
-  idle: "Ready",
+  idle: "Tap to start",
   connecting: "Connecting…",
   recording: "Listening…",
   finishing: "Finishing up…",
@@ -35,82 +36,62 @@ export default function RecordPage() {
     window.setTimeout(() => setCopied(false), 1500);
   };
 
-  // The halo around the mic follows the input level.
-  const micStyle = { "--level": recording ? Math.min(1, live.level * 3) : 0 } as CSSProperties;
+  // The draft is filled just after a recording ends; checking the transcript too avoids a flash of the invitation.
+  const showInvite = !busy && !saved && !draft && !live.transcript;
 
   return (
     <section className="record">
-      <div className="panel">
-        <div className="panel-bar">
-          <span className="chip is-selected">Auto-detect</span>
-          {detected.length ? (
-            <span className="detected" aria-live="polite">
-              {detected.map((code) => (
-                <span key={code} className="chip small">
-                  {languageName(code)}
-                </span>
-              ))}
-              <span className="panel-bar-note">detected</span>
-            </span>
-          ) : (
-            <span className="panel-bar-note">Your language, or a mix, is detected as you speak</span>
-          )}
-        </div>
-
-        <div className="panel-body">
-          {busy ? (
-            <div className="transcript" ref={transcriptRef} aria-live="polite">
-              {live.segments.length === 0 && !live.interim && <span className="placeholder">Start speaking…</span>}
-              {live.segments.map((segment, i) => (
-                <span key={i}>{segment} </span>
-              ))}
-              {live.interim && <span className="interim">{live.interim}</span>}
-            </div>
-          ) : (
-            <textarea
-              className="transcript"
-              value={draft}
-              onChange={(e) => session.setDraft(e.target.value)}
-              placeholder="Tap the mic and start speaking"
-              readOnly={!saved}
-              aria-label="Transcript"
-            />
-          )}
-        </div>
-
-        <div className="panel-foot">
-          <button
-            className={`mic ${recording ? "is-recording" : ""}`}
-            style={micStyle}
-            onClick={recording ? session.stop : session.start}
-            disabled={live.status === "connecting" || live.status === "finishing" || saving}
-            aria-label={recording ? "Stop recording" : "Start recording"}
-          >
-            <Icon name={recording ? "stop" : "mic"} size={28} />
-          </button>
-          <div className="mic-status">
-            <span className={`status status-${live.status}`}>{statusLabel}</span>
-            {(busy || live.elapsedSec > 0) && <span className="timer">{formatDuration(live.elapsedSec)}</span>}
-          </div>
-          {hasText && (
-            <div className="panel-actions">
-              {speech.supported && (
-                <button
-                  className="icon-btn"
-                  onClick={() => (speech.speakingId === 0 ? speech.stop() : speech.speak(0, draft, saved?.languages ?? null))}
-                  aria-label={speech.speakingId === 0 ? "Stop listening" : "Listen"}
-                  title={speech.speakingId === 0 ? "Stop listening" : "Listen"}
-                >
-                  <Icon name={speech.speakingId === 0 ? "stop" : "volume"} />
-                </button>
-              )}
-              <button className="icon-btn" onClick={copy} aria-label="Copy text" title={copied ? "Copied" : "Copy text"}>
-                <Icon name={copied ? "check" : "copy"} />
+      <div className="script-head">
+        {detected.length > 0 && (
+          <p className="detected" aria-live="polite">
+            {detected.map(languageName).join(", ")}
+          </p>
+        )}
+        {hasText && (
+          <div className="panel-actions">
+            {speech.supported && (
+              <button
+                className="icon-btn"
+                onClick={() => (speech.speakingId === 0 ? speech.stop() : speech.speak(0, draft, saved?.languages ?? null))}
+                aria-label={speech.speakingId === 0 ? "Stop listening" : "Listen"}
+                title={speech.speakingId === 0 ? "Stop listening" : "Listen"}
+              >
+                <Icon name={speech.speakingId === 0 ? "stop" : "volume"} />
               </button>
-            </div>
-          )}
-        </div>
+            )}
+            <button className="icon-btn" onClick={copy} aria-label="Copy text" title={copied ? "Copied" : "Copy text"}>
+              <Icon name={copied ? "check" : "copy"} />
+            </button>
+          </div>
+        )}
       </div>
+
+      {showInvite && (
+        <div className="invite">
+          <h1>
+            <span lang="hi">बोलिए</span> <span lang="ml">പറയൂ</span> <span lang="en">Speak</span>
+          </h1>
+          <p>Use one language or mix a few. Arabella writes it down as you talk.</p>
+        </div>
+      )}
+      {busy && (
+        <div className="transcript" ref={transcriptRef} aria-live="polite">
+          {live.segments.length === 0 && !live.interim && <span className="placeholder">Start speaking…</span>}
+          {live.segments.map((segment, i) => (
+            <span key={i}>{segment} </span>
+          ))}
+          {live.interim && <span className="interim">{live.interim}</span>}
+        </div>
+      )}
+      {!busy && !showInvite && (
+        <textarea
+          className="transcript"
+          value={draft}
+          onChange={(e) => session.setDraft(e.target.value)}
+          readOnly={!saved}
+          aria-label="Transcript"
+        />
+      )}
 
       {live.error && <p className="notice is-error">{live.error}</p>}
 
@@ -153,6 +134,26 @@ export default function RecordPage() {
           )}
         </div>
       )}
+
+      <div className="voice">
+        <div className="voice-line">
+          <VoiceRibbon level={Math.min(1, live.level * 3)} active={recording} />
+          <button
+            className={`mic ${recording ? "is-recording" : ""}`}
+            onClick={recording ? session.stop : session.start}
+            disabled={live.status === "connecting" || live.status === "finishing" || saving}
+            aria-label={recording ? "Stop recording" : "Start recording"}
+          >
+            <Icon name={recording ? "stop" : "mic"} size={32} />
+          </button>
+        </div>
+        <p className="mic-status">
+          <span className={`status status-${live.status}`}>{statusLabel}</span>
+          {(busy || (live.status === "error" && live.elapsedSec > 0)) && (
+            <span className="timer">{formatDuration(live.elapsedSec)}</span>
+          )}
+        </p>
+      </div>
     </section>
   );
 }

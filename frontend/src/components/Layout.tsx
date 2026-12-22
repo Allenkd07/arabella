@@ -14,31 +14,28 @@ export default function Layout() {
   return (
     <div className="shell">
       <header className="appbar">
-        <button className="icon-btn theme-toggle" onClick={toggle} aria-label={themeLabel} title={themeLabel}>
-          <Icon name={theme === "dark" ? "lightMode" : "darkMode"} />
-        </button>
         <Link to="/" className="appbar-logo" aria-label="Arabella home">
           <Logo />
         </Link>
-        <p className="tagline">Speak in your language, or mix a few.</p>
+        <nav className="tabs" aria-label="Sections">
+          <NavLink to="/" end className="tab">
+            Record
+            {(recording || working) && (
+              <span
+                className={`tab-badge ${recording ? "is-recording" : ""}`}
+                title={recording ? "Recording" : "Saving"}
+                aria-label={recording ? "Recording" : "Saving"}
+              />
+            )}
+          </NavLink>
+          <NavLink to="/dashboard" className="tab">
+            History
+          </NavLink>
+        </nav>
+        <button className="icon-btn" onClick={toggle} aria-label={themeLabel} title={themeLabel}>
+          <Icon name={theme === "dark" ? "lightMode" : "darkMode"} size={20} />
+        </button>
       </header>
-      <nav className="tabs" aria-label="Sections">
-        <NavLink to="/" end className="tab">
-          <Icon name="mic" size={18} />
-          Record
-          {(recording || working) && (
-            <span
-              className={`tab-badge ${recording ? "is-recording" : ""}`}
-              title={recording ? "Recording" : "Saving"}
-              aria-label={recording ? "Recording" : "Saving"}
-            />
-          )}
-        </NavLink>
-        <NavLink to="/dashboard" className="tab">
-          <Icon name="history" size={18} />
-          History
-        </NavLink>
-      </nav>
       <main className="content">
         <Outlet />
       </main>

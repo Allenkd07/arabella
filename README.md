@@ -135,10 +135,10 @@ stt = ArabellaSTTService()  # put it after voice activity detection (VADProcesso
 ## Features
 
 **Live transcription**
-- Words appear while you speak. Partial text is shown in grey and settles into final text at the end of each spoken segment.
+- Words appear while you speak. Partial text is shown in a lighter shade and settles into final text at the end of each spoken segment.
 - **Start talking immediately:** the mic starts the moment you tap it, while the connection is set up in parallel; audio from those first moments is queued and sent as soon as the session is ready.
-- **Multilingual and code-switching:** Gemini auto-detects the spoken language, so you can switch mid-sentence (e.g. Hindi ↔ English, Malayalam ↔ English). Detected languages appear live as chips ("Hindi, English detected") within the first second of speech.
-- A mic button whose halo follows your voice level, plus a timer and clear status ("Listening…", "Finishing up…", "Couldn't start").
+- **Multilingual and code-switching:** Gemini auto-detects the spoken language, so you can switch mid-sentence (e.g. Hindi ↔ English, Malayalam ↔ English). Detected languages appear live above the transcript ("Hindi, English") within the first second of speech.
+- A ribbon across the page that moves with your voice, plus a timer and clear status ("Listening…", "Finishing up…", "Couldn't start").
 
 **Saving and history**
 - **Auto-save:** a transcript is saved as soon as you stop, so nothing is lost if you navigate away. The recording session also keeps running if you switch pages mid-recording.

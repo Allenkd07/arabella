@@ -4,7 +4,7 @@ export type Theme = "light" | "dark";
 
 // Keep in sync with the inline script in index.html, which applies the theme before first paint.
 const STORAGE_KEY = "arabella-theme";
-const THEME_COLORS: Record<Theme, string> = { light: "#ffffff", dark: "#202124" };
+const THEME_COLORS: Record<Theme, string> = { light: "#fcf8fa", dark: "#1c1019" };
 const systemQuery = () => window.matchMedia("(prefers-color-scheme: dark)");
 
 function readStored(): Theme | null {
