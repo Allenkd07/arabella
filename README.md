@@ -12,19 +12,20 @@ It is also a **free, open tool for teams building Indian voice apps: run several
 ## Contents
 
 1. [Compare speech-to-text engines on your own audio](#compare-speech-to-text-engines-on-your-own-audio)
-2. [Features](#features)
-3. [How it works](#how-it-works)
-4. [Tech stack](#tech-stack)
-5. [Project structure](#project-structure)
-6. [Getting started](#getting-started)
-7. [Configuration](#configuration)
-8. [API reference](#api-reference)
-9. [Data model](#data-model)
-10. [Privacy, security and abuse protection](#privacy-security-and-abuse-protection)
-11. [Testing](#testing)
-12. [Deployment](#deployment)
-13. [Design decisions](#design-decisions)
-14. [Known limitations](#known-limitations)
+2. [Use it in a Pipecat voice agent](#use-it-in-a-pipecat-voice-agent)
+3. [Features](#features)
+4. [How it works](#how-it-works)
+5. [Tech stack](#tech-stack)
+6. [Project structure](#project-structure)
+7. [Getting started](#getting-started)
+8. [Configuration](#configuration)
+9. [API reference](#api-reference)
+10. [Data model](#data-model)
+11. [Privacy, security and abuse protection](#privacy-security-and-abuse-protection)
+12. [Testing](#testing)
+13. [Deployment](#deployment)
+14. [Design decisions](#design-decisions)
+15. [Known limitations](#known-limitations)
 
 ---
 
@@ -100,6 +101,31 @@ Two public datasets, imported with `import`. Their references follow their own c
 - **The three engines make about as many real errors on code-mixed tutorials; clean-up decides the ranking.** Whisper writes English words in Latin letters like the references, so it leads on the raw text. Gemini and Sarvam often write them in Devanagari (`text editor` → `टेक्स्ट एडिटर`), which the breakdown recognises by sound as *script* errors, but clean-up only converts words in its word list. Adding the 60 everyday words found this way (`button`, `click`, `page`, `to`, …) roughly halved the script errors left after clean-up and put Sarvam ahead; the rest are mostly names and jargon from these tutorials (`benzene`, `Thunderbird`). The list was grown from these clips, so their clean-up numbers flatter it; the other sets barely change.
 - **Sarvam's `codemix` mode beats any clean-up here.** It writes English words in Latin letters itself ("मैं text editor से … copy करूंगी"): 27.4% WER with no clean-up, against 30.1% for `transcribe` with clean-up, and fewer words really wrong (65 against 69), at the same price and speed. On the 20 clips above it scored 0.0% on Hindi-English, but in Malayalam it writes English loanwords and even place names in Latin letters (`ഈ bus Ernakulam-ലേക്ക് പോകുമോ`), so the default `SARVAM_MODE=auto` picks the mode per language.
 - **MUCS references are noisy**: segment timings are sometimes off, and some references miss a sentence the speaker said. Good enough to compare engines, not for absolute numbers.
+
+---
+
+## Use it in a Pipecat voice agent
+
+`backend/pipecat_arabella/` wraps Arabella's speech-to-text step (the engine or router from `STT_PROVIDER` / `STT_ROUTES`, plus the `TRANSCRIPT_*` clean-up) as a [Pipecat](https://github.com/pipecat-ai/pipecat) `STTService`, so a voice agent gets per-language routing, fallback and one output format by swapping one service.
+
+```python
+from pipecat_arabella.service import ArabellaSTTService
+
+stt = ArabellaSTTService()  # put it after voice activity detection (VADProcessor or the transport's vad_analyzer)
+```
+
+- **One session per user turn:** it opens when voice activity detection hears speech (the 0.5 s before is sent too, so the first word is not cut) and ends when the user stops; silence between turns never reaches a paid engine.
+- **Every transcript names its engine** in `frame.result` (`{"engine": "sarvam", "language": "hi-IN"}`), and the `on_turn_transcribed` event gives each turn's text, engine and how long after the end of speech its text arrived.
+- **Demo:** `pip install -r requirements-pipecat.txt`, then `python -m pipecat_arabella.demo evaluation/data/clips/hi-en-01.wav evaluation/data/clips/ml-01.wav` plays recordings as one speaker taking turns (or `--mic`, after `brew install portaudio && pip install "pipecat-ai[local]"`):
+
+  ```
+  Speech-to-text: STT_PROVIDER=router, STT_ROUTES=*=sarvam>gemini
+  turn 1  engine sarvam   language hi-IN  text  1.0 s after speech  (4.1 s audio)
+    तो meeting है at 5 pm please सब लोग time पे आना।
+  turn 2  engine sarvam   language ml-IN  text  0.9 s after speech  (3.4 s audio)
+    ഞാൻ നാളെ office-ൽ വരില്ല.
+  ```
+  With Gemini given a bad key and routed first (`*=gemini>sarvam`), Gemini fails to connect and Sarvam takes the turn without losing any audio.
 
 ---
 
@@ -254,11 +280,13 @@ The frontend has **no runtime dependencies beyond React and React Router**. Mic 
 │   │   │   ├── factory.py           # picks the provider from STT_PROVIDER, adds TRANSCRIPT_SCRIPT clean-up
 │   │   │   ├── postprocessed.py     # decorator applying the clean-up to every event
 │   │   │   ├── router.py            # STT_ROUTES: engine per language, fallback to the next engine on failure
+│   │   │   ├── settle.py            # waiting for an engine's last text after the audio ends (live route, Pipecat)
 │   │   │   ├── gemini_live.py       # Gemini Live adapter (streaming) + error mapping
 │   │   │   ├── buffered.py          # base for whole-recording engines: buffers audio, cuts parts at quiet moments
 │   │   │   ├── sarvam.py            # Sarvam REST adapter, one request per part of ≤25 s
 │   │   │   └── whisper.py           # local faster-whisper adapter (optional, requirements-whisper.txt)
 │   │   └── main.py                  # app setup, middleware, static frontend
+│   ├── pipecat_arabella/            # Pipecat speech-to-text service and demo (optional, requirements-pipecat.txt)
 │   ├── alembic/versions/            # 0001 transcriptions, 0002 owner_id, 0003 daily usage
 │   ├── tests/                       # pytest suite
 │   ├── requirements.txt             # pinned runtime dependencies
@@ -497,10 +525,12 @@ python -m evaluation run            # streams new clips to the configured provid
 python -m evaluation score          # WER/CER per language for every cached run; no quota
 python -m evaluation score --clean mixed --clean mixed,numbers   # also score after clean-up steps; no quota
 python -m evaluation score --breakdown                         # also show why words were counted wrong
+python -m evaluation score --route 'hi=RUN_A>RUN_B,*=RUN_C'      # simulate the router from cached runs; no quota
 python -m evaluation show hinglish-01 --clean mixed,numbers
 ```
 
 - **Comparing engines:** set `STT_PROVIDER` (and its key) in `backend/.env`, then `run`; each engine's transcripts are cached under its own label (e.g. `sarvam-saaras-v4-transcribe`), and `score` puts every cached label side by side.
+- **Simulating the router:** `--route` builds a run from cached ones the way `STT_ROUTES` would: each clip takes the first run in its language's route that has a transcript of it (a run without one stands for an engine that failed on that clip, so the next takes over). Code-switched tags such as `hi-en` carry no single-language hint, so they take the `*` route, as in the live app. Each clip is priced by the run it came from. On the public clip sets no table beat Sarvam alone: sending Hindi or Malayalam to Gemini raised IndicVoices WER from 24.3% to 26.7% / 28.0%, so routing earns its keep as fallback (`*=sarvam>gemini`), not accuracy.
 - **Your own audio:** `import` adds a folder of recordings to a separate workspace; pass the same `--data` to `run`, `score` and `show`. The folder holds either `transcripts.csv` / `transcripts.tsv` (header row: `file`, `reference`, optional `language` and `alternatives`; `transcript`/`text`, `audio`/`path` and `verbatim` also work) or a `.txt` transcript next to each recording (language from `--lang`). `alternatives` holds other correct transcripts separated by `|`, such as a verbatim transcript beside a normalized one; each clip is scored against whichever of its transcripts the engine's text is closest to. Clip ids come from file names. Problems are listed per file and the rest are imported; running the same import again skips clips already imported.
 
   ```bash

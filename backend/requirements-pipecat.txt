@@ -1,0 +1,3 @@
+-r requirements.txt
+# Arabella as a Pipecat speech-to-text service and its demo (python -m pipecat_arabella.demo); not in the Docker image.
+pipecat-ai==1.19.0

@@ -17,8 +17,6 @@ Sessions are rate limited per browser, per IP, globally and per day; a rejected 
 import asyncio
 import json
 import logging
-import time
-from dataclasses import dataclass, field
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from starlette.concurrency import run_in_threadpool
@@ -27,6 +25,7 @@ from app.api.deps import DailyQuotaDep, SessionLimiterDep, SpeechToTextProviderD
 from app.core.owner import owner_id_from_cookie
 from app.core.rate_limit import RateLimitExceeded
 from app.stt.base import SpeechToTextError, SpeechToTextProvider, SpeechToTextSession
+from app.stt.settle import Progress, settle
 
 logger = logging.getLogger(__name__)
 
@@ -50,51 +49,20 @@ async def _pump_client_audio(websocket: WebSocket, session: SpeechToTextSession)
             return
 
 
-@dataclass
-class _Progress:
-    last_event_at: float = field(default_factory=time.monotonic)
-    interim_pending: bool = False
-    changed: asyncio.Event = field(default_factory=asyncio.Event)
-
-
-async def _forward_transcripts(websocket: WebSocket, session: SpeechToTextSession, progress: _Progress) -> None:
+async def _forward_transcripts(websocket: WebSocket, session: SpeechToTextSession, progress: Progress) -> None:
     async for event in session.events():
         await websocket.send_json(
             {"type": event.type, "text": event.text, "language": event.language, "engine": event.engine}
         )
-        progress.last_event_at = time.monotonic()
-        progress.interim_pending = event.type == "interim"
-        progress.changed.set()
+        progress.note(event)
 
 
-async def _settle(forwarder: asyncio.Task, progress: _Progress, session: SpeechToTextSession) -> None:
-    """After stop, waits for the provider's remaining text until it goes quiet.
-
-    Waiting for the provider to end its turn is not enough: if the last segment was finalised before
-    stop, no further turn arrives and the session would idle until the hard timeout.
-    """
-    stopped_at = time.monotonic()
-    while not forwarder.done():
-        now = time.monotonic()
-        idle_limit = PENDING_IDLE_SEC if progress.interim_pending else SETTLE_SEC
-        if session.ends_when_done:  # the engine ends the session itself; wait for it up to the hard timeout
-            idle_limit = float("inf")
-        remaining = min(
-            idle_limit - (now - max(progress.last_event_at, stopped_at)),
-            FLUSH_TIMEOUT_SEC - (now - stopped_at),
-        )
-        if remaining <= 0:
-            if session.ends_when_done:
-                logger.warning("Provider did not finish within %s s of stop; the rest of the transcript is lost", FLUSH_TIMEOUT_SEC)
-            elif progress.interim_pending:
-                logger.info("Provider left an interim segment unfinalised; the client keeps it")
-            return
-        # Wake on new events too: a final arriving during the wait shortens the remaining idle limit.
-        progress.changed.clear()
-        changed = asyncio.create_task(progress.changed.wait())
-        await asyncio.wait({forwarder, changed}, timeout=remaining, return_when=asyncio.FIRST_COMPLETED)
-        changed.cancel()
-    forwarder.result()  # re-raises a provider error
+async def _settle(forwarder: asyncio.Task, progress: Progress, session: SpeechToTextSession) -> None:
+    """After stop, waits for the provider's remaining text until it goes quiet (timings read here, at call time)."""
+    await settle(
+        forwarder, progress, session,
+        settle_sec=SETTLE_SEC, pending_idle_sec=PENDING_IDLE_SEC, flush_timeout_sec=FLUSH_TIMEOUT_SEC,
+    )
 
 
 def _client_keys(websocket: WebSocket) -> dict[str, str]:
@@ -126,7 +94,7 @@ async def _run_session(websocket: WebSocket, provider: SpeechToTextProvider) -> 
     try:
         async with provider.open_session() as session:
             await websocket.send_json({"type": "ready"})
-            progress = _Progress()
+            progress = Progress()
             pump = asyncio.create_task(_pump_client_audio(websocket, session))
             forwarder = asyncio.create_task(_forward_transcripts(websocket, session, progress))
             try:
