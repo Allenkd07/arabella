@@ -250,7 +250,7 @@ If Gemini fails at any point (quota, outage), the server sends a user-safe `erro
 | Frontend | **React 19, Vite, TypeScript, React Router** | Builds to static files that FastAPI serves, so the whole app is one deployable unit |
 | Text-to-speech | **Browser `speechSynthesis`** | Free, works offline, and uses whatever voices the device has installed |
 | Packaging | **Docker** (multi-stage), **Docker Compose** for local Postgres | Reproducible builds; same image locally and in production |
-| Hosting | **Render** (Blueprint: web service + Postgres) | Free tier, supports WebSockets, HTTPS and custom domains, deploys from GitHub |
+| Hosting | **Render** (Blueprint: web service) + **Neon** (Postgres) | Free tiers; Render supports WebSockets, HTTPS and custom domains and deploys from GitHub; Neon's free Postgres does not expire, unlike Render's |
 
 The frontend has **no runtime dependencies beyond React and React Router**. Mic capture, resampling, WebSockets, speech synthesis, dialogs (`<dialog>`), date formatting (`Intl`) and language names (`Intl.DisplayNames`) all use built-in browser APIs. Styling is plain CSS with design tokens.
 
@@ -368,7 +368,7 @@ All environment-specific settings come from environment variables, or from `back
 
 | Variable | Required | Example | Description |
 |---|---|---|---|
-| `DATABASE_URL` | yes | `postgresql+psycopg://postgres:<password>@localhost:5433/speech_to_text` | Render's `postgres://` URLs are converted automatically |
+| `DATABASE_URL` | yes | `postgresql+psycopg://postgres:<password>@localhost:5433/speech_to_text` | `postgres://` and `postgresql://` URLs (Render, Neon) are converted automatically |
 | `STT_PROVIDER` | yes | `gemini` | Speech-to-text engine (Strategy): `gemini` (Gemini Live, streaming), `sarvam` (Sarvam REST API), `whisper` (local, free; `pip install -r requirements-whisper.txt`) or `router` (see `STT_ROUTES`). Sarvam and Whisper send text in parts of up to 25/30 s, with no interim text |
 | `STT_ROUTES` | for `router` | `*=sarvam>gemini` | Engine per language, in order of preference: `hi=sarvam>gemini,ml=sarvam,*=sarvam>gemini`. A single `STT_LANGUAGES` hint picks its route; otherwise `*`. If an engine fails before sending any text, the next one takes over and gets the audio so far (up to 60 s); once text has been sent, a failure ends the session. Each message names the engine that produced it |
 | `GEMINI_API_KEY` | for `gemini` | — | Server-side only; never sent to the browser |
@@ -555,10 +555,9 @@ python -m evaluation show hinglish-01 --clean mixed,numbers
 ### Render (Blueprint)
 
 1. Push the repository to GitHub.
-2. In Render: **New → Blueprint**, then select the repository. `render.yaml` creates:
-   - **`arabella`**: a Docker web service (free plan), health-checked at `/api/health`
-   - **`arabella-db`**: a PostgreSQL database (free plan), wired in as `DATABASE_URL`
-3. Enter **`GEMINI_API_KEY`** when prompted, and **`STT_DAILY_SESSION_LIMIT`** (about 80% of the model's requests-per-day limit, or leave it empty for no cap). The other settings are defined in `render.yaml`.
+2. Create a free Postgres database on [Neon](https://neon.tech) in the region of your Render service (Render's default is Oregon, AWS US West 2) and copy its **pooled** connection string. Any Postgres works; Render's own free database expires after 30 days.
+3. In Render: **New → Blueprint**, then select the repository. `render.yaml` creates **`arabella`**, a Docker web service (free plan) health-checked at `/api/health`.
+4. Enter **`DATABASE_URL`** (the connection string), **`GEMINI_API_KEY`** when prompted, and **`STT_DAILY_SESSION_LIMIT`** (about 80% of the model's requests-per-day limit, or leave it empty for no cap). The other settings are defined in `render.yaml`.
 
 On start, the container runs `alembic upgrade head` and then uvicorn on `$PORT` with `--proxy-headers`, so the app sees the real client IP and HTTPS scheme.
 

@@ -1,4 +1,5 @@
-# Render Blueprint: Docker web service and free PostgreSQL.
+# Render Blueprint: Docker web service. The database is Neon's free Postgres (no expiry), outside Render:
+# set DATABASE_URL to its pooled connection string in the dashboard.
 services:
   - type: web
     name: arabella
@@ -7,9 +8,7 @@ services:
     healthCheckPath: /api/health
     envVars:
       - key: DATABASE_URL
-        fromDatabase:
-          name: arabella-db
-          property: connectionString
+        sync: false
       - key: GEMINI_API_KEY
         sync: false
       - key: STT_PROVIDER
@@ -21,7 +20,3 @@ services:
       # Set to ~80% of the model's requests-per-day limit shown at aistudio.google.com/rate-limit.
       - key: STT_DAILY_SESSION_LIMIT
         sync: false
-
-databases:
-  - name: arabella-db
-    plan: free
