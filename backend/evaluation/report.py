@@ -14,6 +14,7 @@ from evaluation.runner import Transcript
 class Report:
     label: str
     per_clip: dict[str, ErrorCounts] = field(default_factory=dict)
+    clip_languages: dict[str, str] = field(default_factory=dict)  # language tag of each scored clip
     per_language: dict[str, ErrorCounts] = field(default_factory=dict)
     overall: ErrorCounts = field(default_factory=ErrorCounts)
     breakdown_per_language: dict[str, Breakdown] = field(default_factory=dict)
@@ -47,6 +48,7 @@ def score(
         reference = best_reference(clip, transcript.delivered)
         counts = count_errors(reference, transcript.delivered)
         report.per_clip[clip.id] = counts
+        report.clip_languages[clip.id] = clip.language
         report.per_language[clip.language] = report.per_language.get(clip.language, ErrorCounts()) + counts
         report.overall += counts
         why = breakdown(reference, transcript.delivered)

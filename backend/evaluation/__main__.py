@@ -25,6 +25,7 @@ from app.postprocess import pipeline
 from app.stt.base import SAMPLE_RATE, SpeechToTextError
 from evaluation import routing
 from evaluation.breakdown import explain
+from evaluation.confidence import render_ranges, render_recommendation
 from evaluation.dataset import DATA_DIR, MANIFEST, add_clip, audio_hash, load_manifest, read_pcm
 from evaluation.importer import import_folder
 from evaluation.metrics import count_errors, normalize
@@ -204,6 +205,8 @@ def cmd_score(args: argparse.Namespace) -> None:
     durations = {clip_id: seconds for clip_id, (_, seconds) in info.items()}
     prices = {**PRICES_INR_PER_MIN, **dict(args.price)}
     reports, costs = [], []
+    # Runs are compared like with like: engines' own text, then each clean-up.
+    versions: dict[str, list] = {"the engines' own text": []} | {f"after clean-up {c}": [] for c in args.clean}
     runs = [(label, {c.id: t for c in clips if (t := load_result(label, c.id, workspace.results_dir))})
             for label in (_labels(args.labels, workspace) if args.labels or not args.route else [])]
     legend = []
@@ -217,13 +220,19 @@ def cmd_score(args: argparse.Namespace) -> None:
             legend.append(f"  fell back (no usable transcript from the first run) on: {', '.join(routed.fallbacks)}")
     for label, transcripts in runs:
         reports.append(score(label, clips, transcripts, hashes))
+        versions["the engines' own text"].append(reports[-1])
         costs.append(speed_cost(reports[-1], transcripts, durations, prices))
         for clean in args.clean:
             processed = {clip_id: _postprocessed(t, clean) for clip_id, t in transcripts.items()}
             reports.append(score(f"{label} +{clean}", clips, processed, hashes))
+            versions[f"after clean-up {clean}"].append(reports[-1])
     if legend:
         print("\n".join(legend) + "\n")
     print(render(reports, clips))
+    print("\n" + render_ranges(reports, sorted({c.language for c in clips})))
+    if len(runs) > 1:
+        for title, compared in versions.items():
+            print("\n" + render_recommendation(title, compared, clips))
     print("\n" + render_speed_cost(costs))
     if args.breakdown:
         for report in reports:
