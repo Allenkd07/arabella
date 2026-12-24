@@ -26,6 +26,7 @@ It is also a **free, open tool for teams building Indian voice apps: run several
 13. [Deployment](#deployment)
 14. [Design decisions](#design-decisions)
 15. [Known limitations](#known-limitations)
+16. [License](#license)
 
 ---
 
@@ -610,3 +611,9 @@ On start, the container runs `alembic upgrade head` and then uvicorn on `$PORT` 
 - **The daily cap counts sessions**, which approximates the provider's request count; keep a margin below the real limit.
 - **Free tiers:** Render's free service sleeps when idle (~30 s cold start). On the Gemini API free tier, Google may use submitted content to improve its products, so avoid recording anything sensitive.
 - **Browser requirements:** microphone access needs HTTPS (or `localhost`) and a browser with `AudioWorklet` support (all current major browsers).
+
+---
+
+## License
+
+[Apache License 2.0](LICENSE). The public datasets mentioned above are not part of this repository and keep their own licenses.
